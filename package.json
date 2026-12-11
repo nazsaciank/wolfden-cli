@@ -6,6 +6,13 @@
 		"packages/*"
 	],
 	"scripts": {
-		"check:public": "bun run scripts/check-public.ts"
+		"check:public": "bun run scripts/check-public.ts",
+		"typecheck": "tsc -p tsconfig.base.json --noEmit",
+		"test": "bun test"
+	},
+	"devDependencies": {
+		"hash-wasm": "4.12.0",
+		"typescript": "5.9.3",
+		"zod": "4.4.3"
 	}
 }
