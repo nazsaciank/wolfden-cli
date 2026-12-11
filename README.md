@@ -102,6 +102,18 @@ Una sola versión para `core`, `cli` y los binarios, con semver:
 - **Menor** si el cambio sólo exige actualizar el CLI, o suma capacidades.
 - **Parche** para arreglos que no tocan contrato.
 
+## Publicar una versión
+
+Sólo el dueño publica. Cada versión sale de un tag y de un workflow que pide su aprobación:
+
+1. `bun run version:set x.y.z` y commit en `main` (pusheado).
+2. `bun run release`: verifica precondiciones, crea y pushea el tag anotado, espera el workflow, te pide aprobar el environment `release` y verifica lo publicado (npm con atestación, los seis assets, sha256 y `gh attestation verify`). Después te muestra el PR de hashes de la action `setup`, lo mergea si confirmás e imprime la línea `uses:` para fijar.
+3. Primera vez: `bun run first-release` encadena todo (chequeo público, repo de GitHub, runners, placeholders de npm, release y deprecación de placeholders). Se puede volver a correr si se corta; con `--dry-run` sólo lee.
+
+Si GitHub no asigna runner de macOS, el release sigue con un aviso y la prueba de macOS se repite después con `bun run cli:check-runners --only macos-latest`.
+
+Criterio de semver: ver [Versionado](#versionado).
+
 ## Desarrollo
 
 Convenciones, estructura y reglas de seguridad en [AGENTS.md](AGENTS.md). Comandos habituales: `bun install --frozen-lockfile`, `bun run build`, `bun run test`, `bun run typecheck`, `bun run check:public --history`.
