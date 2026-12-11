@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 
 /** Archivos que tienen que existir en el repo público. Los planes de documentación suman los suyos acá. */
-export const REQUIRED_FILES = ["LICENSE"];
+export const REQUIRED_FILES = ["LICENSE", "README.md", "AGENTS.md", "SECURITY.md"];
 
 const PATTERNS: { name: string; regex: RegExp }[] = [
 	{ name: "id de decisión", regex: /\bD-[0-9]{1,3}\b/ },

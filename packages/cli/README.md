@@ -6,33 +6,20 @@ Es **sólo lectura**: no crea, edita ni borra secrets. Los items con confirmaci�
 
 ## Instalación
 
-Los binarios están en [GitHub Releases](https://github.com/nazsaciank/wolfden-vault/releases) (tag `cli-v<versión>`), con un archivo `SHA256SUMS`. Verificá siempre el hash antes de ejecutar.
-
-| Plataforma | Archivo |
-| --- | --- |
-| macOS Apple Silicon | `wolfden-darwin-arm64` |
-| macOS Intel | `wolfden-darwin-x64` |
-| Linux x64 | `wolfden-linux-x64` |
-| Linux arm64 | `wolfden-linux-arm64` |
-| Windows x64 | `wolfden-windows-x64.exe` |
+Con Bun:
 
 ```bash
-# Linux
-sha256sum -c SHA256SUMS --ignore-missing
-# macOS
-shasum -a 256 -c SHA256SUMS --ignore-missing
-chmod +x wolfden-darwin-arm64 && mv wolfden-darwin-arm64 /usr/local/bin/wolfden
+bun add -g @wolfden-vault/cli
+# o sin instalar:
+bunx @wolfden-vault/cli --version
 ```
 
-```powershell
-# Windows: comparar a mano con la línea de SHA256SUMS
-(Get-FileHash .\wolfden-windows-x64.exe -Algorithm SHA256).Hash
-```
+Sin Bun (y en Windows) hay binarios en [GitHub Releases](https://github.com/nazsaciank/wolfden-cli/releases) con un archivo `SHA256SUMS` y atestación de procedencia. La verificación paso a paso está en el [README del repo](../../README.md#verificar-un-binario).
+
+`wolfden --version` imprime la versión. Si el server pide una más nueva, los comandos salen con código 5 y te dicen cuál.
 
 - **macOS:** el binario no está firmado. Si Gatekeeper lo bloquea, quitá la cuarentena después de verificar el hash: `xattr -d com.apple.quarantine wolfden`.
 - **Windows:** SmartScreen puede avisar por ser un binario sin firmar. Es esperable; lo que cuenta es que el hash coincida.
-
-`wolfden --version` imprime la versión. Si el server pide una más nueva, los comandos salen con código 5 y te dicen cuál.
 
 ## Vincular una laptop
 
@@ -151,24 +138,23 @@ jobs:
     steps:
       - uses: actions/checkout@<sha-del-commit>
 
-      - name: Instalar wolfden (hash pineado)
-        run: |
-          curl -fsSL -o wolfden https://github.com/nazsaciank/wolfden-vault/releases/download/cli-v1.0.0/wolfden-linux-x64
-          echo "<sha256 de wolfden-linux-x64, de SHA256SUMS>  wolfden" | sha256sum -c -
-          chmod +x wolfden
+      - name: Instalar wolfden (hash verificado)
+        uses: nazsaciank/wolfden-cli/setup@<sha de 40 caracteres>
+        with:
+          version: 1.1.0
 
       - name: Desplegar con secrets
         env:
           WOLFDEN_KEY: ${{ secrets.WOLFDEN_KEY }}
           WOLFDEN_SERVER: https://tu-vault
-        run: ./wolfden run -- ./scripts/deploy.sh
+        run: wolfden run -- ./scripts/deploy.sh
 ```
 
 - `permissions: id-token: write` es obligatorio: sin él el job no puede pedir el token OIDC y el CLI lo dice.
-- **El hash va pineado y commiteado** en el workflow: así un release alterado no se ejecuta.
+- **La action va pineada por SHA** y verifica el hash del binario: así un release alterado no se ejecuta. Qué SHA fijar y la alternativa manual están en el [README del repo](../../README.md#github-actions).
 - `WOLFDEN_KEY` y `WOLFDEN_SERVER` van **sólo en el step de `wolfden`**, no a nivel de job ni de workflow, para que el resto de los steps (y las acciones de terceros) no vean la mitad de llave.
 - `WOLFDEN_SERVER` es obligatorio en CI. El `audience` del token es el origen del servidor.
-- `wolfden run`, `wolfden read` y `wolfden env` registran cada valor entregado con `::add-mask::`, así que el log de Actions también los oculta (por ejemplo, un `TOKEN=$(./wolfden read wolfden://Prod/Token)` seguido de un `curl -v` o un `set -x`). Los comandos de máscara van **por stderr**, nunca por stdout: la salida del comando (`./wolfden run -- terraform output -json > tf.json`) queda intacta y sin secrets en claro. El runner de Actions procesa los comandos de workflow en stdout y en stderr; `bun run cli:check-runners` lo verifica en los tres runners (registra un canario con el mismo helper del CLI y falla si sale en claro en el log). La credencial (`WOLFDEN_KEY`) no se registra: GitHub ya la enmascara como secret del repo.
+- `wolfden run`, `wolfden read` y `wolfden env` registran cada valor entregado con `::add-mask::`, así que el log de Actions también los oculta (por ejemplo, un `TOKEN=$(./wolfden read wolfden://Prod/Token)` seguido de un `curl -v` o un `set -x`). Los comandos de máscara van **por stderr**, nunca por stdout: la salida del comando (`./wolfden run -- terraform output -json > tf.json`) queda intacta y sin secrets en claro. El runner de Actions procesa los comandos de workflow en stdout y en stderr; el repo lo verifica en los tres runners (ubuntu, windows y macos) (registra un canario con el mismo helper del CLI y falla si sale en claro en el log). La credencial (`WOLFDEN_KEY`) no se registra: GitHub ya la enmascara como secret del repo.
 - Riesgo aceptado: el hijo de `run` conserva las variables `ACTIONS_ID_TOKEN_REQUEST_*` que GitHub pone en todo el job (sacarlas rompería usos legítimos como OIDC con AWS). Un programa lanzado por `wolfden run` podría pedir su propio token, pero es el mismo workflow, rama y evento que aprobaste.
 
 ## Vencimiento y revocación

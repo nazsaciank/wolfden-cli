@@ -18,6 +18,10 @@ Los mensajes de los esquemas Zod son ids estables (`vaultCrypto.errors.*`, `mach
 
 ## Peer dependencies
 
-`zod` ^4.4.3 (obligatoria) y `hash-wasm` ^4.12.0 (opcional: sólo la usa `crypto/argon2`).
+`zod` ^4.4.3 (obligatoria) y `hash-wasm` ^4.12.0 (opcional: sólo la usan `crypto/argon2` y `crypto/kdf`).
 
-Licencia Apache-2.0.
+## Versionado
+
+La versión es la misma que la del CLI. Sube a mayor sólo si algo guardado deja de abrirse o un CLI vinculado deja de andar sin volver a vincular (formato del sobre, del AAD o de la credencial).
+
+Más información y convenciones del repo: [README](../../README.md) y [AGENTS.md](../../AGENTS.md). Licencia Apache-2.0.
