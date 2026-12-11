@@ -1,8 +1,8 @@
 import { parseArgs } from "node:util";
-import { CliError } from "../cli-error";
-import { escapeJsonForTerminal, sanitizeTerminalText } from "../core/sanitize";
-import { getSession, type ReadCommandDeps } from "../fetch-secrets";
-import { EXIT } from "../messages";
+import { CliError } from "../cli-error.ts";
+import { escapeJsonForTerminal, sanitizeTerminalText } from "../core/sanitize.ts";
+import { getSession, type ReadCommandDeps } from "../fetch-secrets.ts";
+import { EXIT } from "../messages.ts";
 
 export const LS_USAGE = "Uso: wolfden ls [--json]";
 

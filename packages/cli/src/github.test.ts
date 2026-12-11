@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { parseGitRemote, resolveRepoIds, setRepoSecret, type SpawnFn } from "./github";
-import { jsonResponse, rejection } from "./session.test-utils";
+import { parseGitRemote, resolveRepoIds, setRepoSecret, type SpawnFn } from "./github.ts";
+import { jsonResponse, rejection } from "./testing/session.ts";
 
 const noGh: SpawnFn = async () => {
 	throw new Error("ENOENT");

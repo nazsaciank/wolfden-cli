@@ -1,6 +1,6 @@
-import { CliError } from "./cli-error";
-import type { Fetcher } from "./api-client";
-import { EXIT } from "./messages";
+import { CliError } from "./cli-error.ts";
+import type { Fetcher } from "./api-client.ts";
+import { EXIT } from "./messages.ts";
 
 /** Detección del repo de GitHub y carga de la mitad de llave como secret. */
 export type SpawnResult = { code: number; stdout: string; stderr: string };

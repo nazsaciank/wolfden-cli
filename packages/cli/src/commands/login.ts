@@ -1,20 +1,20 @@
 import { hostname } from "node:os";
 import { parseArgs } from "node:util";
-import { LINK_CODE_TTL_MS, LINK_POLL_INTERVAL_MS, MACHINE_NAME_MAX } from "@/modules/machines/constants/api";
-import { formatCredential, formatKeyHalf, parseCredential } from "@/modules/machines/helpers/credential";
-import type { LinkMaterial } from "../core/machine-keys";
-import type { LinkStartBody, LinkStartResult } from "@/modules/machines/types/api";
-import { fromBase64Url } from "@/services/vault-crypto/encoding";
-import { fingerprint, publicKeyId } from "@/services/vault-crypto/keypair";
-import { ApiError, createApiClient, type Fetcher } from "../api-client";
-import { CliError } from "../cli-error";
-import { createLinkMaterial } from "../core/machine-keys";
-import { sanitizeTerminalText } from "../core/sanitize";
-import { readCliEnv, type CliEnv } from "../env";
-import { REPO_PATTERN, hasGh, parseGitRemote, readOriginRemote, resolveRepoIds, setRepoSecret, systemSpawn, type SpawnFn } from "../github";
-import { EXIT, MESSAGES } from "../messages";
-import { LAST_LOGIN_KEY, describeApiError, normalizeServer, serverHost, systemKeychain, type Keychain } from "../session";
-import { CLI_VERSION } from "../version";
+import { LINK_CODE_TTL_MS, LINK_POLL_INTERVAL_MS, MACHINE_NAME_MAX } from "@wolfden-vault/core/protocol/constants";
+import { formatCredential, formatKeyHalf, parseCredential } from "@wolfden-vault/core/protocol/credential";
+import type { LinkMaterial } from "../core/machine-keys.ts";
+import type { LinkStartBody, LinkStartResult } from "@wolfden-vault/core/protocol/api";
+import { fromBase64Url } from "@wolfden-vault/core/crypto/encoding";
+import { fingerprint, publicKeyId } from "@wolfden-vault/core/crypto/keypair";
+import { ApiError, createApiClient, type Fetcher } from "../api-client.ts";
+import { CliError } from "../cli-error.ts";
+import { createLinkMaterial } from "../core/machine-keys.ts";
+import { sanitizeTerminalText } from "../core/sanitize.ts";
+import { readCliEnv, type CliEnv } from "../env.ts";
+import { REPO_PATTERN, hasGh, parseGitRemote, readOriginRemote, resolveRepoIds, setRepoSecret, systemSpawn, type SpawnFn } from "../github.ts";
+import { EXIT, MESSAGES } from "../messages.ts";
+import { LAST_LOGIN_KEY, describeApiError, normalizeServer, serverHost, systemKeychain, type Keychain } from "../session.ts";
+import { CLI_VERSION } from "../version.ts";
 
 export const CI_SECRET_NAME = "WOLFDEN_KEY";
 /** Errores de red seguidos que el sondeo tolera antes de cortar: uno suelto no desperdicia el código. */

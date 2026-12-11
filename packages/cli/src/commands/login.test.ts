@@ -1,13 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { parseCredential, parseKeyHalf } from "@/modules/machines/helpers/credential";
-import { LINK_CODE_TTL_MS, LINK_POLL_INTERVAL_MS } from "@/modules/machines/constants/api";
-import type { LinkStatusResult } from "@/modules/machines/types/api";
-import { toBase64Url } from "@/services/vault-crypto/encoding";
-import { generateUserKeyPair, publicKeyId } from "@/services/vault-crypto/keypair";
-import type { SpawnFn } from "../github";
-import { LAST_LOGIN_KEY } from "../session";
-import { TEST_SERVER, baseEnv, fail, memoryKeychain, ok, rejection } from "../session.test-utils";
-import { runLogin } from "./login";
+import { CLI_VERSION } from "../version.ts";
+import { parseCredential, parseKeyHalf } from "@wolfden-vault/core/protocol/credential";
+import { LINK_CODE_TTL_MS, LINK_POLL_INTERVAL_MS } from "@wolfden-vault/core/protocol/constants";
+import type { LinkStatusResult } from "@wolfden-vault/core/protocol/api";
+import { toBase64Url } from "@wolfden-vault/core/crypto/encoding";
+import { generateUserKeyPair, publicKeyId } from "@wolfden-vault/core/crypto/keypair";
+import type { SpawnFn } from "../github.ts";
+import { LAST_LOGIN_KEY } from "../session.ts";
+import { TEST_SERVER, baseEnv, fail, memoryKeychain, ok, rejection } from "../testing/session.ts";
+import { runLogin } from "./login.ts";
 
 async function makeOwner() {
 	const pair = await generateUserKeyPair();
@@ -90,7 +91,7 @@ describe("login laptop", () => {
 		expect(h.polls()).toBe(2);
 		expect(h.bearers[0]?.startsWith("Bearer wfd_acc_")).toBe(true);
 		expect(h.bodies[0].kind).toBe("laptop");
-		expect(h.bodies[0].cliVersion).toBe("1.0.0");
+		expect(h.bodies[0].cliVersion).toBe(CLI_VERSION);
 
 		const stored = keychain.store.get("vault.example.com");
 		expect(stored).toBeDefined();

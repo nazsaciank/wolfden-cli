@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 
-import { formatDotenv, parseEnvFile } from "./env-file";
+import { formatDotenv, parseEnvFile } from "./env-file.ts";
 
 function subset(actual: unknown, expected: Record<string, unknown>): Record<string, unknown> {
 	return Object.fromEntries(Object.keys(expected).map((key) => [key, (actual as Record<string, unknown>)[key]]));

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { arch, platform } from "node:os";
 import { createInterface } from "node:readline";
-import { CLI_VERSION } from "../cli/src/version";
+import { CLI_VERSION } from "../packages/cli/src/version.ts";
 import { checkPrecondition, hasCommand, parseFlags, printSummary, runStep, sh, type StepResult } from "./lib/checkpoint";
 
 /**

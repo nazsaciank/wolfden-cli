@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { writeChunk } from "./commands/run";
+import { writeChunk } from "./commands/run.ts";
 
 const MAIN = fileURLToPath(new URL("./main.ts", import.meta.url));
 const BYTES = 2_000_000;

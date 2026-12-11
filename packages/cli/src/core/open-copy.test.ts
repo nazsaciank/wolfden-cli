@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { toBase64Url } from "@/services/vault-crypto/encoding";
-import { encryptSecret, generateItemKey, sealItemKey } from "@/services/vault-crypto/item-secret";
-import { generateUserKeyPair, publicKeyId } from "@/services/vault-crypto/keypair";
-import type { RevealedItem } from "@/modules/machines/types/api";
-import type { MachineIdentity } from "./machine-keys";
-import { openRevealedItem } from "./open-copy";
+import { toBase64Url } from "@wolfden-vault/core/crypto/encoding";
+import { encryptSecret, generateItemKey } from "@wolfden-vault/core/crypto/item-secret";
+import { sealItemKey } from "@wolfden-vault/core/seal";
+import { generateUserKeyPair, publicKeyId } from "@wolfden-vault/core/crypto/keypair";
+import type { RevealedItem } from "@wolfden-vault/core/protocol/api";
+import type { MachineIdentity } from "./machine-keys.ts";
+import { openRevealedItem } from "./open-copy.ts";
 
 const UID = "ABCDEFGHIJKL";
 

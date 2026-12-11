@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { processEnv } from "@next/env";
-import { fakeSession, memoryWriter, type FakeItem } from "../fetch-secrets.test-utils";
-import { runEnv } from "./env";
+import { fakeSession, memoryWriter, type FakeItem } from "../testing/fetch-secrets.ts";
+import { runEnv } from "./env.ts";
 
 const ITEMS: FakeItem[] = [
 	{ uid: "AAAAAAAAAAAA", group: "Prod", title: "DB", username: "admin", secret: 'linea1\nlinea2 "comillas"' },

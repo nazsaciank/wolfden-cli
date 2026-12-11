@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { LAST_LOGIN_KEY } from "../session";
-import { baseEnv, linkedFixture, memoryKeychain } from "../session.test-utils";
-import { runLogout } from "./logout";
+import { LAST_LOGIN_KEY } from "../session.ts";
+import { baseEnv, linkedFixture, memoryKeychain } from "../testing/session.ts";
+import { runLogout } from "./logout.ts";
 
 function capture() {
 	const lines: string[] = [];

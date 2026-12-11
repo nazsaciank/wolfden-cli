@@ -1,18 +1,19 @@
+#!/usr/bin/env bun
 import { parseArgs } from "node:util";
-import { CliError } from "./cli-error";
-import { runEnv } from "./commands/env";
-import { runLogin } from "./commands/login";
-import { runLs } from "./commands/ls";
-import { runRead } from "./commands/read";
-import { runRun } from "./commands/run";
-import { runLogout } from "./commands/logout";
-import { runWhoami } from "./commands/whoami";
-import { sanitizeTerminalText } from "./core/sanitize";
-import { readCliEnv } from "./env";
-import { EXIT } from "./messages";
-import { describeApiError } from "./session";
-import { ApiError } from "./api-client";
-import { CLI_VERSION } from "./version";
+import { CliError } from "./cli-error.ts";
+import { runEnv } from "./commands/env.ts";
+import { runLogin } from "./commands/login.ts";
+import { runLs } from "./commands/ls.ts";
+import { runRead } from "./commands/read.ts";
+import { runRun } from "./commands/run.ts";
+import { runLogout } from "./commands/logout.ts";
+import { runWhoami } from "./commands/whoami.ts";
+import { sanitizeTerminalText } from "./core/sanitize.ts";
+import { readCliEnv } from "./env.ts";
+import { EXIT } from "./messages.ts";
+import { describeApiError } from "./session.ts";
+import { ApiError } from "./api-client.ts";
+import { CLI_VERSION } from "./version.ts";
 
 export const HELP = `wolfden ${CLI_VERSION}
 

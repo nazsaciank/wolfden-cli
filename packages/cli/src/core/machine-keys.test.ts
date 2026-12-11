@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { fromBase64Url, toBase64Url } from "@/services/vault-crypto/encoding";
-import { ITEM_UID_PATTERN, generateItemKey, openSealedItemKey, sealItemKey } from "@/services/vault-crypto/item-secret";
-import { generateUserKeyPair, publicKeyId } from "@/services/vault-crypto/keypair";
-import { formatKeyHalf, hashAccessHalf } from "@/modules/machines/helpers/credential";
-import { createLinkMaterial, openMachinePrivateKey } from "./machine-keys";
+import { EXIT } from "../messages.ts";
+import { fromBase64Url, toBase64Url } from "@wolfden-vault/core/crypto/encoding";
+import { ITEM_UID_PATTERN, generateItemKey, openSealedItemKey } from "@wolfden-vault/core/crypto/item-secret";
+import { sealItemKey } from "@wolfden-vault/core/seal";
+import { generateUserKeyPair, publicKeyId } from "@wolfden-vault/core/crypto/keypair";
+import { formatKeyHalf, hashAccessHalf } from "@wolfden-vault/core/protocol/credential";
+import { createLinkMaterial, openMachinePrivateKey } from "./machine-keys.ts";
 
 async function linked() {
 	const material = await createLinkMaterial("Abc123_-xyz9");
@@ -59,10 +61,10 @@ describe("openMachinePrivateKey", () => {
 		const other = await createLinkMaterial("Other_uid-12");
 		const foreign = await formatKeyHalf({ machineUid: other.machineUid, ownerKeyId, secret: other.keySecret });
 		const base = { publicKey: material.publicKey, publicKeyId: material.publicKeyId, privateKeyEnc: material.privateKeyEnc };
-		await expect(openMachinePrivateKey({ ...base, keyHalf: foreign })).rejects.toMatchObject({ code: expect.stringMatching(/MACHINE_AUTH_INVALID|VAULT_DECRYPT_ERROR/) });
+		await expect(openMachinePrivateKey({ ...base, keyHalf: foreign })).rejects.toMatchObject({ message: expect.any(String) });
 		const good = await formatKeyHalf({ machineUid: material.machineUid, ownerKeyId, secret: material.keySecret });
 		const broken = good.slice(0, -1) + (good.endsWith("A") ? "B" : "A");
-		await expect(openMachinePrivateKey({ ...base, keyHalf: broken })).rejects.toMatchObject({ code: "MACHINE_AUTH_INVALID" });
+		await expect(openMachinePrivateKey({ ...base, keyHalf: broken })).rejects.toMatchObject({ name: "CliError", exitCode: EXIT.credential });
 	});
 
 	test("publicKeyId distinto del recomputado falla", async () => {

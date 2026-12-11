@@ -1,4 +1,4 @@
-import { EXIT } from "./messages";
+import { EXIT } from "./messages.ts";
 
 /** Error del CLI con su código de salida; `main.ts` es el único que lo traduce a `process.exitCode`. */
 export class CliError extends Error {

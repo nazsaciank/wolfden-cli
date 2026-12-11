@@ -1,7 +1,7 @@
-import { fromBase64Url } from "@/services/vault-crypto/encoding";
-import { fingerprint } from "@/services/vault-crypto/keypair";
-import { sanitizeTerminalText } from "../core/sanitize";
-import { openSession, type SessionDeps } from "../session";
+import { fromBase64Url } from "@wolfden-vault/core/crypto/encoding";
+import { fingerprint } from "@wolfden-vault/core/crypto/keypair";
+import { sanitizeTerminalText } from "../core/sanitize.ts";
+import { openSession, type SessionDeps } from "../session.ts";
 
 export type WhoamiDeps = SessionDeps & { out?: (line: string) => void };
 

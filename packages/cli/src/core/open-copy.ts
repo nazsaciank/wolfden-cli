@@ -1,12 +1,12 @@
-import { Exception } from "@/services/exception";
-import { fromBase64Url } from "@/services/vault-crypto/encoding";
-import { decryptSecret, openSealedItemKey } from "@/services/vault-crypto/item-secret";
-import { publicKeyId } from "@/services/vault-crypto/keypair";
-import type { RevealedItem } from "@/modules/machines/types/api";
-import type { MachineIdentity } from "./machine-keys";
+import { CoreError } from "@wolfden-vault/core/crypto/errors";
+import { fromBase64Url } from "@wolfden-vault/core/crypto/encoding";
+import { decryptSecret, openSealedItemKey } from "@wolfden-vault/core/crypto/item-secret";
+import { publicKeyId } from "@wolfden-vault/core/crypto/keypair";
+import type { RevealedItem } from "@wolfden-vault/core/protocol/api";
+import type { MachineIdentity } from "./machine-keys.ts";
 
-function senderChanged(): Exception {
-	return new Exception("VAULT_DECRYPT_ERROR", 422, { message: "vaultCrypto.sharing.senderKeyChanged" });
+function senderChanged(): CoreError {
+	return new CoreError("VAULT_DECRYPT_ERROR", 422);
 }
 
 /**

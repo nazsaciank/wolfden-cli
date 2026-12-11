@@ -1,7 +1,7 @@
-import { parseCredential } from "@/modules/machines/helpers/credential";
-import { CREDENTIAL_ENV, readCliEnv, type CliEnv } from "../env";
-import type { KeychainResult } from "../keychain";
-import { LAST_LOGIN_KEY, normalizeServer, serverHost, systemKeychain, type Keychain } from "../session";
+import { parseCredential } from "@wolfden-vault/core/protocol/credential";
+import { CREDENTIAL_ENV, readCliEnv, type CliEnv } from "../env.ts";
+import type { KeychainResult } from "../keychain.ts";
+import { LAST_LOGIN_KEY, normalizeServer, serverHost, systemKeychain, type Keychain } from "../session.ts";
 
 export type LogoutDeps = { env?: CliEnv; keychain?: Keychain; out?: (line: string) => void };
 

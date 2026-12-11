@@ -1,14 +1,14 @@
-import { parseCredential, parseKeyHalf } from "@/modules/machines/helpers/credential";
-import type { MeResult } from "@/modules/machines/types/api";
-import { fromBase64Url } from "@/services/vault-crypto/encoding";
-import { publicKeyId } from "@/services/vault-crypto/keypair";
-import { ApiError, createApiClient, type ApiClient, type Fetcher } from "./api-client";
-import { CliError } from "./cli-error";
-import { sanitizeTerminalText } from "./core/sanitize";
-import { openMachinePrivateKey, type MachineIdentity } from "./core/machine-keys";
-import { readCliEnv, type CliEnv } from "./env";
-import { deleteCredential, loadCredential, saveCredential, type KeychainResult } from "./keychain";
-import { EXIT, MESSAGES } from "./messages";
+import { parseCredential, parseKeyHalf } from "@wolfden-vault/core/protocol/credential";
+import type { MeResult } from "@wolfden-vault/core/protocol/api";
+import { fromBase64Url } from "@wolfden-vault/core/crypto/encoding";
+import { publicKeyId } from "@wolfden-vault/core/crypto/keypair";
+import { ApiError, createApiClient, type ApiClient, type Fetcher } from "./api-client.ts";
+import { CliError } from "./cli-error.ts";
+import { sanitizeTerminalText } from "./core/sanitize.ts";
+import { openMachinePrivateKey, type MachineIdentity } from "./core/machine-keys.ts";
+import { readCliEnv, type CliEnv } from "./env.ts";
+import { deleteCredential, loadCredential, saveCredential, type KeychainResult } from "./keychain.ts";
+import { EXIT, MESSAGES } from "./messages.ts";
 
 /** Clave del llavero que apunta a la última credencial guardada, para cuando no hay `WOLFDEN_SERVER`. */
 export const LAST_LOGIN_KEY = "@last";

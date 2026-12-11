@@ -7,13 +7,17 @@
 	],
 	"scripts": {
 		"build:core": "bun run --cwd packages/core build",
-		"build": "bun run build:core",
+		"build:cli": "bun run --cwd packages/cli build",
+		"build": "bun run build:core && bun run build:cli",
+		"smoke:pack": "bun run scripts/smoke-pack.ts",
 		"check:public": "bun run scripts/check-public.ts",
-		"typecheck": "tsc -p tsconfig.base.json --noEmit",
+		"typecheck": "tsc -p packages/core/tsconfig.build.json --noEmit && tsc -p packages/cli/tsconfig.build.json --noEmit",
 		"test": "bun run build:core && bun test"
 	},
 	"devDependencies": {
+		"@next/env": "16.2.6",
 		"@noble/hashes": "2.4.0",
+		"@types/node": "20.19.40",
 		"hash-wasm": "4.12.0",
 		"typescript": "5.9.3",
 		"zod": "4.4.3"

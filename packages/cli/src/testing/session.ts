@@ -1,10 +1,10 @@
-import { formatCredential, formatKeyHalf } from "@/modules/machines/helpers/credential";
-import type { MeResult } from "@/modules/machines/types/api";
-import { toBase64Url } from "@/services/vault-crypto/encoding";
-import { generateUserKeyPair, publicKeyId } from "@/services/vault-crypto/keypair";
-import type { CliEnv } from "./env";
-import { createLinkMaterial, type LinkMaterial } from "./core/machine-keys";
-import type { Keychain } from "./session";
+import { formatCredential, formatKeyHalf } from "@wolfden-vault/core/protocol/credential";
+import type { MeResult } from "@wolfden-vault/core/protocol/api";
+import { toBase64Url } from "@wolfden-vault/core/crypto/encoding";
+import { generateUserKeyPair, publicKeyId } from "@wolfden-vault/core/crypto/keypair";
+import type { CliEnv } from "../env.ts";
+import { createLinkMaterial, type LinkMaterial } from "../core/machine-keys.ts";
+import type { Keychain } from "../session.ts";
 
 /** Fixtures compartidos por los tests del CLI: una máquina vinculada de verdad (material real) contra un dueño simulado. */
 export const TEST_SERVER = "https://vault.example.com";

@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import type { ApiItem } from "@/modules/machines/types/api";
+import type { ApiItem } from "@wolfden-vault/core/protocol/api";
 
-import { parseReference, resolveReferences } from "./reference";
+import { parseReference, resolveReferences } from "./reference.ts";
 
 function subset(actual: unknown, expected: Record<string, unknown>): Record<string, unknown> {
 	return Object.fromEntries(Object.keys(expected).map((key) => [key, (actual as Record<string, unknown>)[key]]));

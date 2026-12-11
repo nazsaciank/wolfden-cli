@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { EXIT } from "./messages";
-import { LAST_LOGIN_KEY, normalizeServer, openSession } from "./session";
-import { TEST_SERVER, baseEnv, fail, jsonResponse, linkedFixture, memoryKeychain, ok, rejection } from "./session.test-utils";
+import { EXIT } from "./messages.ts";
+import { LAST_LOGIN_KEY, normalizeServer, openSession } from "./session.ts";
+import { TEST_SERVER, baseEnv, fail, jsonResponse, linkedFixture, memoryKeychain, ok, rejection } from "./testing/session.ts";
 
 describe("normalizeServer", () => {
 	test("origen en minúsculas, sin path ni barra final", () => {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { TERMINAL_TEXT_MAX, escapeJsonForTerminal, hasUnsafeTerminalChars, sanitizeTerminalText } from "./sanitize";
+import { TERMINAL_TEXT_MAX, escapeJsonForTerminal, hasUnsafeTerminalChars, sanitizeTerminalText } from "./sanitize.ts";
 
 const hostile = "ok\u001b]52;c;c2VjcmV0\u0007 a\u001b[2K b\u009b31m c\rd\u001b]0;t\u001b\\ e\u0000\u007f";
 

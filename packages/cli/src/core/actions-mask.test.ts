@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { memoryWriter } from "../fetch-secrets.test-utils";
-import { emitRunnerMasks, escapeCommandData } from "./actions-mask";
+import { memoryWriter } from "../testing/fetch-secrets.ts";
+import { emitRunnerMasks, escapeCommandData } from "./actions-mask.ts";
 
 describe("escapeCommandData", () => {
 	test("escapa %, CR y LF como @actions/core", () => {

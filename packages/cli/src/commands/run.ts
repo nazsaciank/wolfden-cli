@@ -1,10 +1,10 @@
-import { CliError } from "../cli-error";
-import { emitRunnerMasks } from "../core/actions-mask";
-import { createMasker } from "../core/mask";
-import { sanitizeTerminalText } from "../core/sanitize";
-import { CREDENTIAL_ENV_VARS, currentEnvironment, readCliEnv, splitCredentialEnvironment } from "../env";
-import { buildEnvValues, fetchSecrets, formatFailures, getSession, loadEnvFile, type ReadCommandDeps } from "../fetch-secrets";
-import { EXIT, MESSAGES } from "../messages";
+import { CliError } from "../cli-error.ts";
+import { emitRunnerMasks } from "../core/actions-mask.ts";
+import { createMasker } from "../core/mask.ts";
+import { sanitizeTerminalText } from "../core/sanitize.ts";
+import { CREDENTIAL_ENV_VARS, currentEnvironment, readCliEnv, splitCredentialEnvironment } from "../env.ts";
+import { buildEnvValues, fetchSecrets, formatFailures, getSession, loadEnvFile, type ReadCommandDeps } from "../fetch-secrets.ts";
+import { EXIT, MESSAGES } from "../messages.ts";
 
 export const RUN_USAGE = "Uso: wolfden run [--file <ruta>] [--no-mask] -- <comando> [args...]";
 

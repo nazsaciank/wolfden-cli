@@ -3,9 +3,9 @@
  * Se parte en la primera `/` (un `/` del grupo va como `%2F`) y se compara exacto, en NFC, SÓLO contra lo que la máquina ve (`GET /items`).
  * Sólo el sufijo exacto `#username` es un campo: cualquier otro `#` es parte del título (`Infra/Issue #42`).
  */
-import { ITEM_UID_PATTERN } from "@/services/vault-crypto/item-secret";
+import { ITEM_UID_PATTERN } from "@wolfden-vault/core/crypto/item-secret";
 
-import type { ApiItem } from "@/modules/machines/types/api";
+import type { ApiItem } from "@wolfden-vault/core/protocol/api";
 
 const PREFIX = "wolfden://";
 const USERNAME_SUFFIX = "#username";

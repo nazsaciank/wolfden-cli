@@ -1,0 +1,55 @@
+{
+	"name": "@wolfden-vault/cli",
+	"version": "1.1.0",
+	"description": "CLI de Wolfden Vault: lee secrets desde una máquina vinculada",
+	"license": "Apache-2.0",
+	"type": "module",
+	"bin": {
+		"wolfden": "dist/main.js"
+	},
+	"files": [
+		"dist",
+		"LICENSE",
+		"README.md"
+	],
+	"engines": {
+		"bun": ">=1.2.22"
+	},
+	"exports": {
+		"./commands/*": {
+			"types": "./dist/commands/*.d.ts",
+			"default": "./dist/commands/*.js"
+		},
+		"./core/*": {
+			"types": "./dist/core/*.d.ts",
+			"default": "./dist/core/*.js"
+		},
+		"./session": {
+			"types": "./dist/session.d.ts",
+			"default": "./dist/session.js"
+		},
+		"./fetch-secrets": {
+			"types": "./dist/fetch-secrets.d.ts",
+			"default": "./dist/fetch-secrets.js"
+		},
+		"./testing": {
+			"types": "./dist/testing/index.d.ts",
+			"default": "./dist/testing/index.js"
+		}
+	},
+	"dependencies": {
+		"@wolfden-vault/core": "1.1.0",
+		"zod": "4.4.3"
+	},
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/nazsaciank/wolfden-cli.git",
+		"directory": "packages/cli"
+	},
+	"publishConfig": {
+		"access": "public"
+	},
+	"scripts": {
+		"build": "rm -rf dist && tsc -p tsconfig.build.json && chmod +x dist/main.js"
+	}
+}

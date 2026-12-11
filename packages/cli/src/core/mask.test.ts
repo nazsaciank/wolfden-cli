@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { createMasker } from "./mask";
+import { createMasker } from "./mask.ts";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true });

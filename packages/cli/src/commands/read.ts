@@ -1,11 +1,11 @@
 import { parseArgs } from "node:util";
-import { CliError } from "../cli-error";
-import { emitRunnerMasks } from "../core/actions-mask";
-import { parseReference } from "../core/reference";
-import { hasUnsafeTerminalChars, sanitizeTerminalText } from "../core/sanitize";
-import { readCliEnv } from "../env";
-import { fetchSecrets, formatFailures, getSession, type ReadCommandDeps } from "../fetch-secrets";
-import { EXIT, MESSAGES } from "../messages";
+import { CliError } from "../cli-error.ts";
+import { emitRunnerMasks } from "../core/actions-mask.ts";
+import { parseReference } from "../core/reference.ts";
+import { hasUnsafeTerminalChars, sanitizeTerminalText } from "../core/sanitize.ts";
+import { readCliEnv } from "../env.ts";
+import { fetchSecrets, formatFailures, getSession, type ReadCommandDeps } from "../fetch-secrets.ts";
+import { EXIT, MESSAGES } from "../messages.ts";
 
 export const READ_USAGE = "Uso: wolfden read <wolfden://Grupo/Título[#username]> [--reveal]";
 

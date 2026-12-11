@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { fakeSession, memoryWriter, type FakeItem } from "../fetch-secrets.test-utils";
-import { fetchSecrets, formatFailures } from "../fetch-secrets";
-import { parseReference } from "../core/reference";
-import { runLs } from "./ls";
-import { runRead } from "./read";
+import { fakeSession, memoryWriter, type FakeItem } from "../testing/fetch-secrets.ts";
+import { fetchSecrets, formatFailures } from "../fetch-secrets.ts";
+import { parseReference } from "../core/reference.ts";
+import { runLs } from "./ls.ts";
+import { runRead } from "./read.ts";
 
 const ITEMS: FakeItem[] = [
 	{ uid: "AAAAAAAAAAAA", group: "Prod", title: "DB", username: "admin", secret: "s3cr3t-db-value" },

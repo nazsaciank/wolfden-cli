@@ -1,11 +1,11 @@
 import { parseArgs } from "node:util";
-import { CliError } from "../cli-error";
-import { emitRunnerMasks } from "../core/actions-mask";
-import { formatDotenv } from "../core/env-file";
-import { hasUnsafeTerminalChars, sanitizeTerminalText } from "../core/sanitize";
-import { readCliEnv } from "../env";
-import { buildEnvValues, fetchSecrets, formatFailures, getSession, loadEnvFile, type ReadCommandDeps } from "../fetch-secrets";
-import { EXIT, MESSAGES } from "../messages";
+import { CliError } from "../cli-error.ts";
+import { emitRunnerMasks } from "../core/actions-mask.ts";
+import { formatDotenv } from "../core/env-file.ts";
+import { hasUnsafeTerminalChars, sanitizeTerminalText } from "../core/sanitize.ts";
+import { readCliEnv } from "../env.ts";
+import { buildEnvValues, fetchSecrets, formatFailures, getSession, loadEnvFile, type ReadCommandDeps } from "../fetch-secrets.ts";
+import { EXIT, MESSAGES } from "../messages.ts";
 
 export const ENV_USAGE = "Uso: wolfden env [--file <ruta>] [--reveal]";
 

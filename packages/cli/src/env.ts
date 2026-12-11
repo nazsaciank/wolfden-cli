@@ -1,4 +1,4 @@
-import { CREDENTIAL_PREFIX } from "@/modules/machines/constants/api";
+import { CREDENTIAL_PREFIX } from "@wolfden-vault/core/protocol/constants";
 
 /** Único archivo del CLI que lee `process.env` (lo blinda directives.source.test.ts). */
 export type CliEnv = {

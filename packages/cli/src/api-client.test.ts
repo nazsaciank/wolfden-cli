@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { ApiError, createApiClient } from "./api-client";
-import { CLI_VERSION } from "./version";
-import { describeApiError } from "./session";
-import { fail, ok } from "./session.test-utils";
+import { ApiError, createApiClient } from "./api-client.ts";
+import { CLI_VERSION } from "./version.ts";
+import { describeApiError } from "./session.ts";
+import { fail, ok } from "./testing/session.ts";
 
 describe("createApiClient", () => {
 	test("manda el header del cliente y el bearer, y devuelve .data", async () => {

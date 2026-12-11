@@ -1,4 +1,4 @@
-import type { Writer } from "../fetch-secrets";
+import type { Writer } from "../fetch-secrets.ts";
 
 /** Escape del dato de un comando de workflow, igual que `@actions/core`: el runner deshace `%25`, `%0D` y `%0A` antes de registrar la máscara. */
 export function escapeCommandData(value: string): string {

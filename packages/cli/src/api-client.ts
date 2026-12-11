@@ -1,4 +1,4 @@
-import { CLIENT_HEADER } from "@/modules/machines/constants/api";
+import { CLIENT_HEADER } from "@wolfden-vault/core/protocol/constants";
 import type {
 	ItemsResult,
 	LinkInitResult,
@@ -9,9 +9,9 @@ import type {
 	OidcExchangeBody,
 	OidcExchangeResult,
 	RevealResult,
-} from "@/modules/machines/types/api";
-import { sanitizeTerminalText } from "./core/sanitize";
-import { CLI_VERSION } from "./version";
+} from "@wolfden-vault/core/protocol/api";
+import { sanitizeTerminalText } from "./core/sanitize.ts";
+import { CLI_VERSION } from "./version.ts";
 
 /** Cliente HTTP tipado de `/api/v1`. `ApiError` es sólo del CLI: el server usa `Exception`. */
 export const REQUEST_TIMEOUT_MS = 15_000;

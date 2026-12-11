@@ -1,11 +1,12 @@
-import type { ApiItem, ItemsResult, MeResult, RevealResult, RevealedItem } from "@/modules/machines/types/api";
-import { toBase64Url } from "@/services/vault-crypto/encoding";
-import { encryptSecret, generateItemKey, sealItemKey } from "@/services/vault-crypto/item-secret";
-import { generateUserKeyPair, publicKeyId } from "@/services/vault-crypto/keypair";
-import type { ApiClient } from "./api-client";
-import type { MachineIdentity } from "./core/machine-keys";
-import type { Writer } from "./fetch-secrets";
-import type { CliSession } from "./session";
+import type { ApiItem, ItemsResult, MeResult, RevealResult, RevealedItem } from "@wolfden-vault/core/protocol/api";
+import { toBase64Url } from "@wolfden-vault/core/crypto/encoding";
+import { encryptSecret, generateItemKey } from "@wolfden-vault/core/crypto/item-secret";
+import { sealItemKey } from "@wolfden-vault/core/seal";
+import { generateUserKeyPair, publicKeyId } from "@wolfden-vault/core/crypto/keypair";
+import type { ApiClient } from "../api-client.ts";
+import type { MachineIdentity } from "../core/machine-keys.ts";
+import type { Writer } from "../fetch-secrets.ts";
+import type { CliSession } from "../session.ts";
 
 export type FakeItem = { uid: string; group: string; title: string; username?: string | null; secret: string; reason?: ApiItem["reason"]; failCode?: string };
 

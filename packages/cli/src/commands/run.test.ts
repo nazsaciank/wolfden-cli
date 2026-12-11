@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { fakeSession, memoryWriter, type FakeItem } from "../fetch-secrets.test-utils";
-import { runRun, type RunSignal, type RunSpawn } from "./run";
+import { fakeSession, memoryWriter, type FakeItem } from "../testing/fetch-secrets.ts";
+import { runRun, type RunSignal, type RunSpawn } from "./run.ts";
 
 const SECRET = "super-secreto-largo-123";
 const ITEMS: FakeItem[] = [

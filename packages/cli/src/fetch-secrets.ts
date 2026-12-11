@@ -1,14 +1,14 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { REVEAL_BATCH_MAX } from "@/modules/machines/constants/api";
-import type { RevealedItem } from "@/modules/machines/types/api";
-import { CliError } from "./cli-error";
-import { parseEnvFile, type EnvEntry } from "./core/env-file";
-import { openRevealedItem } from "./core/open-copy";
-import { parseReference, resolveReferences, type Reference } from "./core/reference";
-import { sanitizeTerminalText } from "./core/sanitize";
-import { EXIT } from "./messages";
-import { openSession as defaultOpenSession, type CliSession } from "./session";
+import { REVEAL_BATCH_MAX } from "@wolfden-vault/core/protocol/constants";
+import type { RevealedItem } from "@wolfden-vault/core/protocol/api";
+import { CliError } from "./cli-error.ts";
+import { parseEnvFile, type EnvEntry } from "./core/env-file.ts";
+import { openRevealedItem } from "./core/open-copy.ts";
+import { parseReference, resolveReferences, type Reference } from "./core/reference.ts";
+import { sanitizeTerminalText } from "./core/sanitize.ts";
+import { EXIT } from "./messages.ts";
+import { openSession as defaultOpenSession, type CliSession } from "./session.ts";
 
 export type Writer = { write(chunk: string | Uint8Array): unknown };
 
