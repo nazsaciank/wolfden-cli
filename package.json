@@ -16,6 +16,7 @@
 		"smoke:pack": "bun run scripts/smoke-pack.ts",
 		"check:public": "bun run scripts/check-public.ts",
 		"cli:check-runners": "bun run scripts/check-cli-runners.ts",
+		"npm:bootstrap": "bun run scripts/npm-bootstrap.ts",
 		"typecheck": "tsc -p packages/core/tsconfig.build.json --noEmit && tsc -p packages/cli/tsconfig.build.json --noEmit && tsc -p tsconfig.check.json",
 		"test": "bun run build:core && bun test"
 	},
