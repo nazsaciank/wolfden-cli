@@ -1,0 +1,47 @@
+{
+	"name": "@wolfden-vault/core",
+	"version": "1.1.0",
+	"description": "Cripto zero-knowledge y contrato de la API de máquinas de Wolfden Vault",
+	"license": "Apache-2.0",
+	"type": "module",
+	"sideEffects": false,
+	"files": [
+		"dist",
+		"LICENSE",
+		"README.md"
+	],
+	"exports": {
+		"./crypto/*": {
+			"types": "./dist/crypto/*.d.ts",
+			"default": "./dist/crypto/*.js"
+		},
+		"./protocol/*": {
+			"types": "./dist/protocol/*.d.ts",
+			"default": "./dist/protocol/*.js"
+		},
+		"./seal": {
+			"types": "./dist/seal/index.d.ts",
+			"default": "./dist/seal/index.js"
+		}
+	},
+	"peerDependencies": {
+		"hash-wasm": "^4.12.0",
+		"zod": "^4.4.3"
+	},
+	"peerDependenciesMeta": {
+		"hash-wasm": {
+			"optional": true
+		}
+	},
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/nazsaciank/wolfden-cli.git",
+		"directory": "packages/core"
+	},
+	"publishConfig": {
+		"access": "public"
+	},
+	"scripts": {
+		"build": "rm -rf dist && tsc -p tsconfig.build.json"
+	}
+}

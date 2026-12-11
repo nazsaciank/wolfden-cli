@@ -6,9 +6,11 @@
 		"packages/*"
 	],
 	"scripts": {
+		"build:core": "bun run --cwd packages/core build",
+		"build": "bun run build:core",
 		"check:public": "bun run scripts/check-public.ts",
 		"typecheck": "tsc -p tsconfig.base.json --noEmit",
-		"test": "bun test"
+		"test": "bun run build:core && bun test"
 	},
 	"devDependencies": {
 		"@noble/hashes": "2.4.0",
