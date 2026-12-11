@@ -1,6 +1,6 @@
 /**
- * shim mínimo de `Bun` para el CLI. Cero dependencias:
- * `@types/bun` no es devDependency. Sólo la superficie que usa el CLI; el guard deja `Bun.secrets` en `keychain.ts`.
+ * shim mínimo de `Bun` para el build del CLI, que no depende de `@types/bun` (el típeo completo de tests y scripts va por `tsconfig.check.json`).
+ * Sólo la superficie que usa el CLI; el guard deja `Bun.secrets` en `keychain.ts`.
  */
 interface BunSubprocess {
 	stdin: { write(data: string | Uint8Array): number; end(): number | Promise<number> } | null;

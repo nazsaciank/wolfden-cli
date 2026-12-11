@@ -10,7 +10,7 @@ describe("PRF de passkey", () => {
 	});
 
 	test("withPrfEval agrega prf.eval.first sin perder extensions ni mutar el input", () => {
-		const input = { extensions: { appid: "x" } };
+		const input: { extensions: Record<string, unknown> } = { extensions: { appid: "x" } };
 		const out = withPrfEval(input);
 		expect(out.extensions).toEqual({ appid: "x", prf: { eval: { first: PRF_SALT } } });
 		expect(input.extensions).toEqual({ appid: "x" });
@@ -20,7 +20,7 @@ describe("PRF de passkey", () => {
 	test("extractPrfOutput quita prf de la respuesta", () => {
 		const first = new Uint8Array(32).fill(7);
 		const response = { id: "abc", clientExtensionResults: { prf: { enabled: true, results: { first: first.buffer } }, other: 1 } };
-		const { response: clean, prfOutput } = extractPrfOutput(response);
+		const { response: clean, prfOutput } = extractPrfOutput<{ id: string; clientExtensionResults: Record<string, unknown> }>(response);
 		expect(prfOutput).toEqual(first);
 		expect(JSON.stringify(clean)).not.toContain("prf");
 		expect(clean.clientExtensionResults).toEqual({ other: 1 });

@@ -70,7 +70,7 @@ export async function writeChunk(target: DrainableWriter, chunk: Uint8Array): Pr
 }
 
 /** Copia cada chunk de `stream` por un masker hacia `target`; al terminar el stream vacía lo retenido. */
-async function pump(stream: ReadableStream<Uint8Array> | null, secrets: string[], target: DrainableWriter): Promise<void> {
+async function pump(stream: ReadableStream<Uint8Array> | null | undefined, secrets: string[], target: DrainableWriter): Promise<void> {
 	if (!stream) return;
 	const masker = createMasker(secrets);
 	const reader = stream.getReader();

@@ -1,0 +1,13 @@
+{
+	"extends": "./tsconfig.base.json",
+	"compilerOptions": {
+		"noEmit": true,
+		"declaration": false,
+		"types": ["bun", "node"],
+		"paths": {
+			"@wolfden-vault/core/*": ["./packages/core/src/*"]
+		}
+	},
+	"include": ["packages/*/src/**/*.ts", "scripts/**/*.ts"],
+	"exclude": ["packages/cli/src/types"]
+}
