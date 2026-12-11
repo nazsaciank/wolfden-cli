@@ -1,0 +1,74 @@
+name: Instalar wolfden
+description: Baja el binario de wolfden de GitHub Releases y lo instala sólo si su sha256 coincide con el hash embebido en esta action.
+
+inputs:
+  version:
+    description: Versión exacta a instalar (x.y.z)
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Resolver asset
+      id: asset
+      shell: bash
+      env:
+        WOLFDEN_VERSION: ${{ inputs.version }}
+        RUNNER_OS_NAME: ${{ runner.os }}
+        RUNNER_ARCH_NAME: ${{ runner.arch }}
+      run: |
+        set -euo pipefail
+        if ! [[ "$WOLFDEN_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          echo "version tiene que ser x.y.z, llegó '$WOLFDEN_VERSION'" >&2
+          exit 1
+        fi
+        case "$RUNNER_OS_NAME/$RUNNER_ARCH_NAME" in
+          Linux/X64) asset=wolfden-linux-x64 ;;
+          Linux/ARM64) asset=wolfden-linux-arm64 ;;
+          macOS/X64) asset=wolfden-darwin-x64 ;;
+          macOS/ARM64) asset=wolfden-darwin-arm64 ;;
+          Windows/X64) asset=wolfden-windows-x64.exe ;;
+          *)
+            echo "plataforma sin binario: $RUNNER_OS_NAME/$RUNNER_ARCH_NAME" >&2
+            exit 1
+            ;;
+        esac
+        echo "asset=$asset" >> "$GITHUB_OUTPUT"
+
+    - name: Descargar y verificar
+      shell: bash
+      env:
+        WOLFDEN_VERSION: ${{ inputs.version }}
+        WOLFDEN_ASSET: ${{ steps.asset.outputs.asset }}
+      run: |
+        set -euo pipefail
+        dir="$RUNNER_TEMP/wolfden-bin"
+        mkdir -p "$dir"
+        curl --fail --proto '=https' --tlsv1.2 -sSL \
+          -o "$dir/$WOLFDEN_ASSET" \
+          "https://github.com/nazsaciank/wolfden-cli/releases/download/v${WOLFDEN_VERSION}/${WOLFDEN_ASSET}"
+        "$GITHUB_ACTION_PATH/verify.sh" "$dir/$WOLFDEN_ASSET" "$WOLFDEN_VERSION" "$WOLFDEN_ASSET" "$GITHUB_ACTION_PATH/versions.json"
+        case "$WOLFDEN_ASSET" in
+          *.exe) mv "$dir/$WOLFDEN_ASSET" "$dir/wolfden.exe" ;;
+          *)
+            mv "$dir/$WOLFDEN_ASSET" "$dir/wolfden"
+            chmod +x "$dir/wolfden"
+            ;;
+        esac
+        echo "$dir" >> "$GITHUB_PATH"
+
+    - name: Comprobar versión
+      shell: bash
+      env:
+        WOLFDEN_VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+        PATH="$RUNNER_TEMP/wolfden-bin:$PATH"
+        out="$(wolfden --version)"
+        case "$out" in
+          *"$WOLFDEN_VERSION"*) echo "OK wolfden $out" ;;
+          *)
+            echo "wolfden --version devolvió '$out', se esperaba $WOLFDEN_VERSION" >&2
+            exit 1
+            ;;
+        esac
