@@ -29,3 +29,30 @@ jobs:
       - run: bun run typecheck
       - run: bun run check:public --history
       - run: bun run smoke:pack
+      - run: bun run lint:workflows
+
+  # Ensaya la publicación antes del primer tag: mismo build, `npm pack` y `npm publish --dry-run` de core y cli.
+  publish-dry-run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      NPM_VERSION: "12.2.3"
+    steps:
+      # actions/checkout v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      # oven-sh/setup-bun v2.0.2
+      - uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76
+        with:
+          bun-version: "1.2.22"
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+      # actions/setup-node v7.2.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+      - run: npm install -g "npm@$NPM_VERSION"
+      - run: bun run scripts/publish-packages.ts --dry-run

@@ -12,6 +12,7 @@
 		"build:binaries": "bun run scripts/build-binaries.ts",
 		"version:set": "bun run scripts/version.ts set",
 		"version:check": "bun run scripts/version.ts check",
+		"lint:workflows": "bun run scripts/lint-workflows.ts",
 		"smoke:pack": "bun run scripts/smoke-pack.ts",
 		"check:public": "bun run scripts/check-public.ts",
 		"typecheck": "tsc -p packages/core/tsconfig.build.json --noEmit && tsc -p packages/cli/tsconfig.build.json --noEmit && tsc -p tsconfig.check.json",

@@ -1,0 +1,167 @@
+name: release
+
+# Un tag v<x.y.z> publica: verify -> build (binarios + atestación) -> publish (npm por OIDC + GitHub Release, con aprobación) -> setup-hashes.
+# Sin tokens guardados: npm autentica por OIDC (trusted publishing) y el resto usa el token efímero del job.
+on:
+  push:
+    tags: ["v*"]
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions: {}
+
+env:
+  # Versión exacta de npm con trusted publishing (>= 11.5.1).
+  NPM_VERSION: "12.2.3"
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      # actions/checkout v4.2.2. Historia completa para el barrido de `check:public --history`.
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # oven-sh/setup-bun v2.0.2
+      - uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76
+        with:
+          bun-version: "1.2.22"
+      - run: bun install --frozen-lockfile
+      - run: bun run version:check "$GITHUB_REF_NAME"
+      - run: bun run build
+      - run: bun run test
+      - run: bun run typecheck
+      - run: bun run check:public --history
+
+  build:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    steps:
+      # actions/checkout v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      # oven-sh/setup-bun v2.0.2
+      - uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76
+        with:
+          bun-version: "1.2.22"
+      - run: bun install --frozen-lockfile
+      - run: bun run build:core
+      - run: bun run build:binaries
+      # actions/attest v4.2.2. Verificable con `gh attestation verify <archivo> --repo nazsaciank/wolfden-cli --signer-workflow nazsaciank/wolfden-cli/.github/workflows/release.yml`.
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-checksums: dist-bin/SHA256SUMS
+      # actions/upload-artifact v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: dist-bin
+          path: dist-bin/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: release
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      # actions/checkout v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      # oven-sh/setup-bun v2.0.2
+      - uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76
+        with:
+          bun-version: "1.2.22"
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+      # actions/download-artifact v8.0.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: dist-bin
+          path: dist-bin
+      # actions/setup-node v7.2.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - run: npm install -g "npm@$NPM_VERSION"
+      # Saltea lo ya publicado: relanzar el job después de un fallo parcial no da 403.
+      - run: bun run scripts/publish-packages.ts
+      - name: GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "el Release $TAG ya existe, se saltea"
+            exit 0
+          fi
+          gh release create "$TAG" dist-bin/* --verify-tag --title "wolfden ${TAG#v}" \
+            --notes "Binarios de wolfden ${TAG#v}. Verificá cada uno con SHA256SUMS y con \`gh attestation verify <archivo> --repo nazsaciank/wolfden-cli --signer-workflow nazsaciank/wolfden-cli/.github/workflows/release.yml\`."
+
+  setup-hashes:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      # actions/checkout v4.2.2. Necesita credenciales para empujar la rama del PR.
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: main
+          persist-credentials: true
+      # oven-sh/setup-bun v2.0.2
+      - uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76
+        with:
+          bun-version: "1.2.22"
+      # actions/download-artifact v8.0.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: dist-bin
+          path: dist-bin
+      - name: PR de hashes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          branch="setup-hashes/$TAG"
+          bun run scripts/update-setup-hashes.ts "${TAG#v}" dist-bin/SHA256SUMS
+          if git diff --quiet -- setup/versions.json; then
+            echo "versions.json ya tiene los hashes de $TAG"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
+          git add setup/versions.json
+          git commit -m "setup: hashes de $TAG"
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then
+            echo "la rama $branch ya existe, no se vuelve a empujar"
+          else
+            git push origin "$branch"
+          fi
+          if [ -n "$(gh pr list --head "$branch" --state all --json number --jq '.[].number')" ]; then
+            echo "ya hay un PR para $branch"
+            exit 0
+          fi
+          gh pr create --base main --head "$branch" --title "setup: hashes de $TAG" --body "Agrega a setup/versions.json los sha256 de los binarios de $TAG, tomados de SHA256SUMS del Release."
