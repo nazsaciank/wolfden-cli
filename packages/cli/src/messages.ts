@@ -1,0 +1,30 @@
+/** Mensajes del CLI en español (no usa next-intl). Cada error accionable lleva causa y solución en dos líneas. */
+export const EXIT = { ok: 0, error: 1, usage: 2, credential: 3, reference: 4, outdated: 5 } as const;
+
+export const MESSAGES = {
+	credentialExpired: "La credencial de esta máquina venció.\nRenovala desde Seguridad > Máquinas y volvé a correr `wolfden login`.",
+	credentialRevoked: "La credencial de esta máquina fue revocada.\nCreá una nueva desde Seguridad > Máquinas con `wolfden login`.",
+	credentialInvalid: "La credencial no es válida.\nCorré `wolfden login` otra vez o revisá WOLFDEN_CREDENTIAL.",
+	referenceNotFound: (reference: string) =>
+		`La referencia ${reference} no existe entre los secrets que esta máquina ve.\nRevisá el grupo y el título, o dale acceso a la máquina.`,
+	referenceAmbiguous: (reference: string, uids: string[]) => `La referencia ${reference} coincide con más de un secret.\nUsá uno de estos uids: ${uids.join(", ")}`,
+	referenceNotDeliverable: (reference: string, reason: string | null) => {
+		const cause =
+			reason === "confirmOnReveal"
+				? "pide confirmación al revelarse"
+				: reason === "keyPending"
+					? "todavía no tiene copia de llave para esta máquina"
+					: reason === "legacy"
+						? "no fue migrado al cifrado de extremo a extremo"
+						: "no se puede entregar";
+		return `El secret de ${reference} ${cause}.\nResolvelo desde el vault y reintentá.`;
+	},
+	keychainUnavailable: "No hay llavero disponible.\nExportá WOLFDEN_CREDENTIAL con la credencial que te mostró `wolfden login`.",
+	cliOutdated: (min: string) => `Este wolfden es demasiado viejo.\nActualizá wolfden: versión mínima ${min}`,
+	ttyWithoutReveal: "La salida es una terminal: no se imprimen secrets sin --reveal.\nRedirigí la salida, por ejemplo `wolfden env > .env.local`, o usá --reveal.",
+	ttyUnsafeValue: "El valor tiene caracteres de control y no se imprime en una terminal.\nRedirigí la salida a un archivo o pipe.",
+	notRepresentable: "no se puede escribir en un .env sin alterarlo; usá `wolfden run`",
+	nulInValue: "el valor tiene un carácter NUL y no se puede pasar por el entorno sin truncarlo",
+	credentialInChildEnv: (key: string) => `${key} es la credencial del CLI y no se puede inyectar al comando.\nQuitala del archivo de referencias.`,
+	noMaskWarning: "Aviso: --no-mask desactiva el enmascarado; los secrets pueden quedar en la salida del comando.",
+} as const;

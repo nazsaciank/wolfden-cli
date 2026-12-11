@@ -1,0 +1,28 @@
+/**
+ * shim mínimo de `Bun` para el CLI. Cero dependencias:
+ * `@types/bun` no es devDependency. Sólo la superficie que usa el CLI; el guard deja `Bun.secrets` en `keychain.ts`.
+ */
+interface BunSubprocess {
+	stdin: { write(data: string | Uint8Array): number; end(): number | Promise<number> } | null;
+	stdout: ReadableStream<Uint8Array> | null;
+	stderr: ReadableStream<Uint8Array> | null;
+	exited: Promise<number>;
+	kill(signal?: number | string): void;
+	pid: number;
+}
+
+declare const Bun: {
+	secrets: {
+		get(options: { service: string; name: string }): Promise<string | null>;
+		set(options: { service: string; name: string; value: string }): Promise<void>;
+		delete(options: { service: string; name: string }): Promise<boolean>;
+	};
+	spawn(
+		cmd: string[],
+		options?: { env?: Record<string, string>; stdin?: "inherit" | "pipe" | "ignore"; stdout?: "inherit" | "pipe"; stderr?: "inherit" | "pipe"; cwd?: string },
+	): BunSubprocess;
+};
+
+interface ImportMeta {
+	main: boolean;
+}

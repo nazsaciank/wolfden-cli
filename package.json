@@ -1,0 +1,11 @@
+{
+	"name": "wolfden-cli",
+	"private": true,
+	"type": "module",
+	"workspaces": [
+		"packages/*"
+	],
+	"scripts": {
+		"check:public": "bun run scripts/check-public.ts"
+	}
+}
