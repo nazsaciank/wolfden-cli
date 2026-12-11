@@ -3,6 +3,12 @@ name: cli-runners
 # Sólo a mano: lo dispara `bun run cli:check-runners`.
 on:
   workflow_dispatch:
+    inputs:
+      os:
+        description: "Runners a probar: all o macos (sólo macOS)"
+        type: choice
+        default: all
+        options: [all, macos]
 
 permissions:
   contents: read
@@ -12,7 +18,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # Con `os: macos` la matriz es sólo macOS (reintento de un runner que no llegó a asignarse).
+        os: ${{ fromJSON(inputs.os == 'macos' && '["macos-latest"]' || '["ubuntu-latest","windows-latest","macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -25,6 +32,8 @@ jobs:
         with:
           bun-version: "1.2.22"
       - run: bun install --frozen-lockfile
+      # El CLI importa el core compilado (dist/): se arma antes de los tests y del compile.
+      - run: bun run build:core
       # Antes de los tests, para que corra aunque fallen. `bun run cli:check-runners` busca en el log `canary-same-step: ***` y
       # `canary-later-step: ***`, y FALLA si el canario sale en claro. El canario se arma en runtime: escrito literal saldría en claro en el
       # encabezado del step, antes de registrar la máscara.
@@ -32,7 +41,7 @@ jobs:
         shell: bash
         run: |
           cat > mask-canary.ts <<'TS'
-          import { emitRunnerMasks } from "./cli/src/core/actions-mask";
+          import { emitRunnerMasks } from "./packages/cli/src/core/actions-mask";
           const canary = ["wfd", "mask", "canary", "7f3c91"].join("-");
           emitRunnerMasks([canary], process.stderr);
           await Bun.write("mask-canary.txt", canary);
@@ -44,12 +53,12 @@ jobs:
         shell: bash
         run: |
           printf 'canary-later-step: %s\n' "$(cat mask-canary.txt)"
-      # `./cli` es una ruta: sin el `./`, Bun filtra por substring y suma los *.flow.test.ts de src/ que piden Mongo.
-      - run: bun test ./cli
+      # `./packages/cli` es una ruta: sin el `./`, Bun filtra por substring.
+      - run: bun test ./packages/cli
       - name: Compilar y probar --version
         shell: bash
         run: |
-          bun build --compile --minify cli/src/main.ts --outfile wolfden-runner
+          bun build --compile --minify packages/cli/src/main.ts --outfile wolfden-runner
           if [ -f wolfden-runner.exe ]; then ./wolfden-runner.exe --version; else ./wolfden-runner --version; fi
       - name: Preparar llavero (Linux)
         if: runner.os == 'Linux'
@@ -60,7 +69,7 @@ jobs:
         shell: bash
         run: |
           cat > keychain-smoke.ts <<'TS'
-          import { deleteCredential, loadCredential, saveCredential } from "./cli/src/keychain";
+          import { deleteCredential, loadCredential, saveCredential } from "./packages/cli/src/keychain";
           const host = "runner-smoke.invalid";
           const saved = await saveCredential(host, "wfd_cred_smoke");
           if (!saved.ok) {

@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { checkPrecondition, parseFlags, summaryExitCode, waitFor, type StepResult } from "./checkpoint";
 
 describe("parseFlags", () => {
-	test("lee dry-run y url", () => {
-		expect(parseFlags(["--dry-run", "--url", "https://x"])).toMatchObject({ dryRun: true, url: "https://x", yes: false });
+	test("lee dry-run y yes", () => {
+		expect(parseFlags(["--dry-run", "--only", "x"])).toMatchObject({ dryRun: true, yes: false, rest: ["--only", "x"] });
 		expect(parseFlags(["--yes", "--host-only"])).toMatchObject({ dryRun: false, yes: true, rest: ["--host-only"] });
 	});
 });

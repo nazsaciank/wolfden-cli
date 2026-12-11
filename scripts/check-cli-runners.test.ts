@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { MASK_CANARY, jobResults, maskResults, pickDispatchedRun, type RunSummary } from "./check-cli-runners";
+import { EXIT_MACOS_NO_RUNNER, MASK_CANARY, classifyRunners, maskResults, parseJobs, parseOnly, pickDispatchedRun, type Job, type RunSummary } from "./check-cli-runners";
 
 const HEAD = "a".repeat(40);
 const SINCE = Date.parse("2026-12-09T15:00:00Z");
@@ -23,35 +23,78 @@ describe("pickDispatchedRun", () => {
 	});
 });
 
-describe("jobResults", () => {
-	test("un resultado por runner", () => {
-		const raw = JSON.stringify({ jobs: [{ name: "cli (ubuntu-latest)", conclusion: "success" }, { name: "cli (windows-latest)", conclusion: "failure" }] });
-		expect(jobResults(raw).map((r) => r.status)).toEqual(["ok", "fail"]);
-	});
+const job = (runner: string, overrides: Partial<Job> = {}): Job => ({
+	name: `cli (${runner})`,
+	status: "completed",
+	conclusion: "success",
+	startedAt: "2026-12-09T15:01:00Z",
+	...overrides,
+});
+const UBU = "ubuntu-latest";
+const WIN = "windows-latest";
+const MAC = "macos-latest";
+const noRunner = (): Job => job(MAC, { status: "queued", conclusion: null, startedAt: null });
+const exit = (jobs: Job[], retried = true) => classifyRunners(jobs, { retried }).exitCode;
 
+describe("parseJobs", () => {
 	test("JSON roto, sin jobs o lista vacía tiran: nunca un OK vacío", () => {
-		for (const raw of ["no es json", "{}", JSON.stringify({ jobs: [] })]) {
-			let thrown = false;
-			try {
-				jobResults(raw);
-			} catch {
-				thrown = true;
-			}
-			expect(thrown).toBe(true);
-		}
+		for (const raw of ["no es json", "{}", JSON.stringify({ jobs: [] })]) expect(() => parseJobs(raw)).toThrow();
+	});
+	test("devuelve los jobs", () => {
+		expect(parseJobs(JSON.stringify({ jobs: [{ name: "cli (x)", conclusion: "success" }] }))).toHaveLength(1);
 	});
 });
 
-describe("jobResults sin runner", () => {
-	test("un job cancelado sin steps se explica como falta de capacidad", () => {
-		const raw = JSON.stringify({ jobs: [{ name: "cli (macos-latest)", conclusion: "cancelled", steps: [] }] });
-		const [result] = jobResults(raw);
-		expect(result.status).toBe("fail");
-		expect(result.detail).toContain("capacidad");
+describe("classifyRunners", () => {
+	test("los tres success -> 0", () => {
+		expect(exit([job(UBU), job(WIN), job(MAC)])).toBe(0);
 	});
-	test("un job cancelado con steps conserva el motivo crudo", () => {
-		const raw = JSON.stringify({ jobs: [{ name: "cli (macos-latest)", conclusion: "cancelled", steps: [{ name: "x" }] }] });
-		expect(jobResults(raw)[0].detail).toBe("cancelled");
+	test("ubuntu failure + macOS sin runner tras reintento -> 1 y el resumen muestra ambas", () => {
+		const out = classifyRunners([job(UBU, { conclusion: "failure" }), job(WIN), noRunner()], { retried: true });
+		expect(out.exitCode).toBe(1);
+		expect(out.results.map((r) => r.status)).toEqual(["fail", "ok", "warn"]);
+	});
+	test("windows cancelled, skipped o sin conclusión -> 1", () => {
+		for (const conclusion of ["cancelled", "skipped", "neutral", null]) expect(exit([job(UBU), job(WIN, { conclusion }), job(MAC)])).toBe(1);
+	});
+	test("ubuntu in_progress al vencer la espera -> 1", () => {
+		expect(exit([job(UBU, { status: "in_progress", conclusion: null }), job(WIN), job(MAC)])).toBe(1);
+	});
+	test("ubuntu queued al vencer la espera -> 1", () => {
+		expect(exit([job(UBU, { status: "queued", conclusion: null, startedAt: null }), job(WIN), job(MAC)])).toBe(1);
+	});
+	test("macOS que ejecutó y terminó con failure o timed_out -> 1", () => {
+		for (const conclusion of ["failure", "timed_out", "cancelled"]) expect(exit([job(UBU), job(WIN), job(MAC, { conclusion })])).toBe(1);
+	});
+	test("macOS en curso al vencer la espera -> 1", () => {
+		expect(exit([job(UBU), job(WIN), job(MAC, { status: "in_progress", conclusion: null })])).toBe(1);
+	});
+	test("macOS queued tras el reintento con ubuntu y windows success -> 10", () => {
+		expect(exit([job(UBU), job(WIN), noRunner()])).toBe(EXIT_MACOS_NO_RUNNER);
+		expect(EXIT_MACOS_NO_RUNNER).toBe(10);
+	});
+	test("macOS cancelado sin haber ejecutado tras el reintento -> 10", () => {
+		expect(exit([job(UBU), job(WIN), job(MAC, { status: "completed", conclusion: "cancelled", startedAt: null })])).toBe(10);
+	});
+	test("macOS queued sin reintento todavía pide reintento y no es resultado final", () => {
+		const out = classifyRunners([job(UBU), job(WIN), noRunner()], { retried: false });
+		expect(out.retryMacos).toBe(true);
+	});
+	test("con una FALLA no se pide reintento", () => {
+		expect(classifyRunners([job(UBU, { conclusion: "failure" }), job(WIN), noRunner()], { retried: false }).retryMacos).toBe(false);
+	});
+	test("--only macos-latest: sin runner tras reintento -> 10; ejecutó y falló -> 1; success -> 0", () => {
+		expect(exit([noRunner()])).toBe(10);
+		expect(exit([job(MAC, { conclusion: "failure" })])).toBe(1);
+		expect(exit([job(MAC)])).toBe(0);
+	});
+});
+
+describe("parseOnly", () => {
+	test("sólo acepta macos-latest", () => {
+		expect(parseOnly([])).toBeNull();
+		expect(parseOnly(["--only", "macos-latest"])).toBe("macos-latest");
+		expect(() => parseOnly(["--only", "windows-latest"])).toThrow();
 	});
 });
 

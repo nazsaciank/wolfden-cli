@@ -1,24 +1,21 @@
 import { execFile } from "node:child_process";
 import { constants } from "node:fs";
-import { access, readFile } from "node:fs/promises";
+import { access } from "node:fs/promises";
 import { delimiter, join } from "node:path";
 
 export type StepStatus = "ok" | "warn" | "fail";
 export type StepResult = { name: string; status: StepStatus; detail?: string };
 
-export function parseFlags(argv: string[]): { dryRun: boolean; yes: boolean; url: string | null; rest: string[] } {
+export function parseFlags(argv: string[]): { dryRun: boolean; yes: boolean; rest: string[] } {
 	let dryRun = false;
 	let yes = false;
-	let url: string | null = null;
 	const rest: string[] = [];
-	for (let i = 0; i < argv.length; i++) {
-		const arg = argv[i];
+	for (const arg of argv) {
 		if (arg === "--dry-run") dryRun = true;
 		else if (arg === "--yes") yes = true;
-		else if (arg === "--url") url = argv[++i] ?? null;
 		else rest.push(arg);
 	}
-	return { dryRun, yes, url, rest };
+	return { dryRun, yes, rest };
 }
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -102,22 +99,4 @@ export async function hasCommand(cmd: string): Promise<boolean> {
 		}
 	}
 	return false;
-}
-
-export const DEPLOY_ENV_FILE = ".env.deploy.local";
-
-/**
- * Lee `NEXT_PUBLIC_APP_URL` SÓLO de `--url` o del archivo local ignorado por git. Nunca del entorno: Bun carga `.env`/`.env.local` solo,
- * y ahí la URL de desarrollo es `http://localhost:3000`. Nunca imprime el archivo.
- */
-export async function readAppUrl(flagUrl: string | null, readText: (path: string) => Promise<string> = (path) => readFile(path, "utf8")): Promise<string | null> {
-	if (flagUrl) return flagUrl.replace(/\/$/, "");
-	try {
-		const text = await readText(DEPLOY_ENV_FILE);
-		const match = text.match(/^\s*NEXT_PUBLIC_APP_URL\s*=\s*["']?([^"'\s#]+)/m);
-		if (match) return match[1].replace(/\/$/, "");
-	} catch {
-		// sin archivo: no hay URL
-	}
-	return null;
 }

@@ -7,6 +7,7 @@ import { checkPrecondition, hasCommand, parseFlags, printSummary, runStep, sh, w
  * También verifica en el log del run que una máscara registrada por stderr (como hace el CLI, C-CR-01) tapa un canario en todos los runners.
  */
 
+const REPO = "nazsaciank/wolfden-cli";
 const WORKFLOW = "cli-runners.yml";
 /** Margen para el reloj de GitHub contra el local al filtrar por `createdAt`. */
 const CLOCK_SKEW_MS = 60_000;
@@ -27,7 +28,7 @@ export function pickDispatchedRun(runs: RunSummary[], input: { since: number; he
 	return candidates[0] ?? null;
 }
 
-type Job = { name: string; conclusion: string | null; databaseId?: number; steps?: unknown[] };
+export type Job = { name: string; status?: string; conclusion: string | null; startedAt?: string | null; databaseId?: number; steps?: unknown[] };
 
 /** Jobs del JSON de `gh run view --json jobs`. Un JSON roto o sin jobs tira: nunca termina en un OK vacío. */
 export function parseJobs(raw: string): Job[] {
@@ -42,15 +43,60 @@ export function parseJobs(raw: string): Job[] {
 	return jobs as Job[];
 }
 
-/** Resultado por runner a partir del JSON de `gh run view --json jobs`. */
-export function jobResults(raw: string): StepResult[] {
-	return parseJobs(raw).map((job) => ({ name: `runner ${job.name}`, status: job.conclusion === "success" ? "ok" : "fail", detail: jobDetail(job) }));
+export const EXIT_MACOS_NO_RUNNER = 10;
+/** Tope total de la espera por un run. */
+export const RUN_TIMEOUT_MS = 45 * 60_000;
+/** Cuánto espera a que GitHub asigne un runner de macOS antes de cancelar y reintentar una vez. */
+export const MACOS_QUEUE_LIMIT_MS = 15 * 60_000;
+const POLL_INTERVAL_MS = 20_000;
+
+export const RUNNERS = ["ubuntu-latest", "windows-latest", "macos-latest"] as const;
+
+/** Nombre del runner a partir del nombre del job (`cli (ubuntu-latest)`). */
+export function runnerOf(job: Pick<Job, "name">): string {
+	return /\(([^)]+)\)/.exec(job.name)?.[1] ?? job.name;
 }
 
-/** Un job cancelado sin ningún step nunca consiguió runner: es falta de capacidad de GitHub (pasa con macOS), no un problema del CLI. */
-function jobDetail(job: Job): string {
-	if (job.conclusion === "cancelled" && (job.steps?.length ?? 0) === 0) return "GitHub no le asignó runner (capacidad): volvé a correr más tarde";
-	return job.conclusion ?? "sin terminar";
+/** El job llegó a ejecutar: tiene fecha de inicio real o salió de la cola. */
+export function jobStarted(job: Job): boolean {
+	if (job.startedAt && !job.startedAt.startsWith("0001-")) return true;
+	return job.status !== undefined && job.status !== "queued" && job.status !== "waiting" && job.status !== "pending" && job.conclusion !== "cancelled";
+}
+
+export type Classification = { results: StepResult[]; exitCode: number; retryMacos: boolean };
+
+/**
+ * Gate de la publicación, cerrado por defecto. Ubuntu y windows: todo lo que no sea `success` es FALLA (incluido seguir en cola o en curso al
+ * vencer la espera). macOS que llegó a ejecutar y no terminó en `success` es FALLA. Sólo un macOS que nunca ejecutó tras el reintento es AVISO;
+ * antes del reintento pide reintentar. FALLA precede a AVISO. Pura: sin red ni reloj.
+ */
+export function classifyRunners(jobs: Job[], opts: { retried: boolean }): Classification {
+	const results: StepResult[] = [];
+	let retryMacos = false;
+	let warned = false;
+	for (const job of jobs) {
+		const runner = runnerOf(job);
+		const name = `runner ${runner}`;
+		const state = job.conclusion ?? job.status ?? "sin terminar";
+		if (job.conclusion === "success") {
+			results.push({ name, status: "ok", detail: "success" });
+			continue;
+		}
+		if (runner.startsWith("macos") && !jobStarted(job)) {
+			if (!opts.retried) {
+				retryMacos = true;
+				results.push({ name, status: "warn", detail: "sin runner todavía: se reintenta una vez" });
+			} else {
+				warned = true;
+				results.push({ name, status: "warn", detail: "AVISO macos-latest: GitHub no asignó runner" });
+			}
+			continue;
+		}
+		results.push({ name, status: "fail", detail: state });
+	}
+	const failed = results.some((result) => result.status === "fail");
+	const exitCode = failed ? 1 : warned || retryMacos ? EXIT_MACOS_NO_RUNNER : 0;
+	return { results, exitCode, retryMacos: retryMacos && !failed };
 }
 
 /** Canario de `cli-runners.yml`: el workflow lo arma en runtime para que no salga en claro en el encabezado del step. */
@@ -77,20 +123,72 @@ export function maskResults(log: string, jobNames: string[], canary: string = MA
 	});
 }
 
+/** `--only macos-latest` limita el chequeo a macOS; cualquier otro valor es un error de uso. */
+export function parseOnly(rest: string[]): "macos-latest" | null {
+	const index = rest.indexOf("--only");
+	if (index === -1) return null;
+	if (rest[index + 1] !== "macos-latest") throw new Error("--only sólo admite macos-latest");
+	return "macos-latest";
+}
+
 async function listDispatchRuns(): Promise<RunSummary[]> {
-	const raw = await sh(["gh", "run", "list", `--workflow=${WORKFLOW}`, "--event", "workflow_dispatch", "--limit", "20", "--json", "databaseId,createdAt,headSha,event"]);
+	const raw = await sh(["gh", "run", "list", "--repo", REPO, `--workflow=${WORKFLOW}`, "--event", "workflow_dispatch", "--limit", "20", "--json", "databaseId,createdAt,headSha,event"]);
 	const runs = JSON.parse(raw) as unknown;
 	if (!Array.isArray(runs)) throw new Error("gh run list no devolvió una lista");
 	return runs as RunSummary[];
 }
 
+async function readJobs(runId: string): Promise<Job[]> {
+	return parseJobs(await sh(["gh", "run", "view", runId, "--repo", REPO, "--json", "jobs"]));
+}
+
+async function dispatch(only: "macos-latest" | null, headSha: string): Promise<string> {
+	const known = new Set((await listDispatchRuns()).map((run) => run.databaseId));
+	const since = Date.now();
+	const args = ["gh", "workflow", "run", WORKFLOW, "--repo", REPO, "--ref", "main"];
+	if (only) args.push("-f", "os=macos");
+	await sh(args);
+	let runId = "";
+	const found = await waitFor(
+		async () => {
+			const run = pickDispatchedRun(await listDispatchRuns(), { since, headSha, known });
+			if (run) runId = String(run.databaseId);
+			return run !== null;
+		},
+		{ timeoutMs: FIND_RUN_TIMEOUT_MS, intervalMs: 5_000 },
+	);
+	if (!found) throw new Error("no apareció un run nuevo de este commit");
+	return runId;
+}
+
+/** Espera a que ubuntu/windows terminen y macOS termine o lleve `MACOS_QUEUE_LIMIT_MS` en cola. Devuelve los jobs a clasificar. */
+async function waitForJobs(runId: string, only: "macos-latest" | null): Promise<Job[]> {
+	const started = Date.now();
+	let last: Job[] = [];
+	const wanted = (jobs: Job[]) => jobs.filter((job) => (only ? runnerOf(job) === only : true));
+	await waitFor(
+		async () => {
+			last = wanted(await readJobs(runId));
+			const done = last.every((job) => {
+				if (job.status === "completed") return true;
+				return runnerOf(job).startsWith("macos") && !jobStarted(job) && Date.now() - started >= MACOS_QUEUE_LIMIT_MS;
+			});
+			return done && last.length > 0;
+		},
+		{ timeoutMs: RUN_TIMEOUT_MS, intervalMs: POLL_INTERVAL_MS },
+	);
+	return last;
+}
+
 async function main(): Promise<void> {
-	const { dryRun } = parseFlags(process.argv.slice(2));
+	const { dryRun, rest } = parseFlags(process.argv.slice(2));
 	const results: StepResult[] = [];
 	const ctx = { dryRun, results };
 	let headSha = "";
+	let exitCode = 0;
 
 	try {
+		const only = parseOnly(rest);
 		await checkPrecondition("gh instalado", async () => {
 			if (!(await hasCommand("gh"))) throw new Error("instalá GitHub CLI (gh)");
 		}, ctx);
@@ -100,82 +198,69 @@ async function main(): Promise<void> {
 		await checkPrecondition("HEAD publicado en origin/main", async () => {
 			await sh(["git", "fetch", "--quiet", "origin", "main"]);
 			headSha = await sh(["git", "rev-parse", "HEAD"]);
-			if (headSha !== (await sh(["git", "rev-parse", "origin/main"]))) throw new Error("HEAD no coincide con origin/main: pusheá primero (bun run ship)");
+			if (headSha !== (await sh(["git", "rev-parse", "origin/main"]))) throw new Error("HEAD no coincide con origin/main: pusheá primero (bun run github:setup)");
 			return headSha.slice(0, 12);
 		}, ctx);
 		await checkPrecondition(`${WORKFLOW} presente en origin/main`, async () => {
 			const tree = await sh(["git", "ls-tree", "--name-only", "origin/main", `.github/workflows/${WORKFLOW}`]);
-			if (!tree) throw new Error("el workflow todavía no está en origin/main: pusheá primero (bun run ship)");
+			if (!tree) throw new Error("el workflow todavía no está en origin/main: pusheá primero (bun run github:setup)");
 		}, ctx);
 
 		if (dryRun) {
-			results.push({ name: `(dry-run) gh workflow run ${WORKFLOW} --ref main`, status: "warn", detail: "no se ejecuta" });
-			results.push({ name: "(dry-run) buscar el run nuevo + gh run watch + gh run view --json jobs + gh run view --log (canario)", status: "warn", detail: "no se ejecuta" });
+			const target = only ?? RUNNERS.join(", ");
+			results.push({ name: `(dry-run) gh workflow run ${WORKFLOW} --repo ${REPO} --ref main${only ? " -f os=macos" : ""}`, status: "warn", detail: `runners: ${target}; no se ejecuta` });
+			results.push({ name: "(dry-run) esperar jobs, reintentar macOS una vez si no hay runner, gh run view --log (canario)", status: "warn", detail: "no se ejecuta" });
 			return;
 		}
 
-		let known = new Set<number>();
-		await runStep("runs previos del workflow", async () => {
-			known = new Set((await listDispatchRuns()).map((run) => run.databaseId));
-			return `${known.size} run(s)`;
-		}, results);
-		const since = Date.now();
-		await runStep(`gh workflow run ${WORKFLOW}`, async () => void (await sh(["gh", "workflow", "run", WORKFLOW, "--ref", "main"])), results);
-
 		let runId = "";
-		await runStep(
-			"buscar el run creado",
-			async () => {
-				let lastError = "";
-				const found = await waitFor(
-					async () => {
-						try {
-							const run = pickDispatchedRun(await listDispatchRuns(), { since, headSha, known });
-							if (run) runId = String(run.databaseId);
-							return run !== null;
-						} catch (error) {
-							lastError = error instanceof Error ? error.message : String(error);
-							return false;
-						}
-					},
-					{ timeoutMs: FIND_RUN_TIMEOUT_MS, intervalMs: 5_000 },
-				);
-				if (!found) throw new Error(`no apareció un run nuevo de este commit${lastError ? ` (${lastError})` : ""}`);
-				return `run ${runId}`;
-			},
-			results,
-		);
-		// `gh run watch` sale != 0 si el run falla; el detalle por runner sale de `gh run view`, que sí tiene que funcionar.
-		await sh(["gh", "run", "watch", runId, "--exit-status"]).catch(() => undefined);
-		// Sólo los runners que terminaron bien tienen log que revisar: el que falló ya figura como FALLA en "resultado por runner".
-		let finished: Job[] = [];
-		await runStep(
-			"resultado por runner",
-			async () => {
-				const raw = await sh(["gh", "run", "view", runId, "--json", "jobs"]);
-				finished = parseJobs(raw).filter((job) => job.conclusion === "success" && typeof job.databaseId === "number");
-				const jobs = jobResults(raw);
-				results.push(...jobs);
-				return `${jobs.length} runner(s)`;
-			},
-			results,
-		);
-		await runStep(
-			"máscaras por stderr en el log",
-			async () => {
-				if (finished.length === 0) throw new Error("ningún runner terminó bien: no hay log para revisar");
-				// Log por job: el `--log` del run entero falla si algún job nunca arrancó ("log not found").
+		await runStep("disparar el workflow", async () => {
+			runId = await dispatch(only, headSha);
+			return `run ${runId}`;
+		}, results);
+		let jobs = await waitForJobs(runId, only);
+		const origin = new Map<number, string>();
+		for (const job of jobs) if (typeof job.databaseId === "number") origin.set(job.databaseId, runId);
+
+		let classification = classifyRunners(jobs, { retried: false });
+		if (classification.retryMacos) {
+			await runStep("macOS sin runner: cancelar y relanzar una vez", async () => {
+				await sh(["gh", "run", "cancel", runId, "--repo", REPO]).catch(() => undefined);
+				const retryId = await dispatch("macos-latest", headSha);
+				const retryJobs = await waitForJobs(retryId, "macos-latest");
+				await sh(["gh", "run", "cancel", retryId, "--repo", REPO]).catch(() => undefined);
+				const retryMacos = (await readJobs(retryId)).filter((job) => runnerOf(job) === "macos-latest");
+				jobs = [...jobs.filter((job) => runnerOf(job) !== "macos-latest"), ...(retryMacos.length > 0 ? retryMacos : retryJobs)];
+				for (const job of retryMacos) if (typeof job.databaseId === "number") origin.set(job.databaseId, retryId);
+				return `run ${retryId}`;
+			}, results);
+			classification = classifyRunners(jobs, { retried: true });
+		}
+		results.push(...classification.results);
+		exitCode = classification.exitCode;
+
+		// Máscaras: sólo en los runners que terminaron bien (el que falló ya figura como FALLA).
+		const finished = jobs.filter((job) => job.conclusion === "success" && typeof job.databaseId === "number");
+		if (finished.length > 0) {
+			await runStep("máscaras por stderr en el log", async () => {
 				const checks: StepResult[] = [];
-				for (const job of finished) checks.push(...maskResults(await sh(["gh", "run", "view", runId, "--job", String(job.databaseId), "--log"]), [job.name]));
+				for (const job of finished) {
+					const log = await sh(["gh", "run", "view", origin.get(job.databaseId as number) ?? runId, "--repo", REPO, "--job", String(job.databaseId), "--log"]);
+					checks.push(...maskResults(log, [job.name]));
+				}
 				results.push(...checks);
+				if (checks.some((check) => check.status === "fail")) throw new Error("el canario no quedó tapado en algún runner");
 				return `${checks.length} runner(s)`;
-			},
-			results,
-		);
+			}, results).catch(() => {
+				exitCode = 1;
+			});
+		}
 	} catch {
-		// el resumen ya tiene el paso que falló
+		exitCode = 1;
 	} finally {
 		printSummary(results);
+		if (results.some((result) => result.status === "fail")) exitCode = 1;
+		if (!dryRun) process.exitCode = exitCode;
 	}
 }
 
