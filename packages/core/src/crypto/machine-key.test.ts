@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { randomBytes, utf8Decode, utf8Encode } from "./encoding";
-import { generateUserKeyPair, publicKeyId } from "./keypair";
-import { unwrapMachinePrivateKey, wrapMachinePrivateKey } from "./machine-key";
-import { openSealed, sealToPublicKey } from "./seal";
-import { fails } from "./vault-crypto.test-utils";
+import { randomBytes, utf8Decode, utf8Encode } from "./encoding.ts";
+import { generateUserKeyPair, publicKeyId } from "./keypair.ts";
+import { unwrapMachinePrivateKey, wrapMachinePrivateKey } from "./machine-key.ts";
+import { openSealed, sealToPublicKey } from "./seal.ts";
+import { fails } from "./vault-crypto.test-utils.ts";
 
 const UID = "abcdefghijkl";
 

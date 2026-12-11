@@ -1,6 +1,6 @@
-import { utf8Decode, utf8Encode } from "./encoding";
-import { openSymmetric, sealSymmetric } from "./envelope";
-import { aad } from "./labels";
+import { utf8Decode, utf8Encode } from "./encoding.ts";
+import { openSymmetric, sealSymmetric } from "./envelope.ts";
+import { aad } from "./labels.ts";
 
 const TRUSTED = "trusted";
 

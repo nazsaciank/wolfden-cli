@@ -1,5 +1,5 @@
-import { Exception } from "@/services/exception";
-import { utf8Encode } from "./encoding";
+import { CoreError } from "./errors.ts";
+import { utf8Encode } from "./encoding.ts";
 
 const PREFIX = "wolfden-vault/v1/";
 const ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
@@ -10,7 +10,7 @@ export function hkdfInfo(label: HkdfLabel): Uint8Array {
 	return utf8Encode(`${PREFIX}${label}`);
 }
 
-const invalidContext = () => new Exception("INVALID_REQUEST_BODY", 400, { message: "vaultCrypto.errors.decrypt" });
+const invalidContext = () => new CoreError("INVALID_REQUEST_BODY", 400);
 
 /** Sin "/" ni "." en los ids la concatenación es inyectiva: dos tuplas distintas nunca dan el mismo AAD */
 function id(value: string): string {

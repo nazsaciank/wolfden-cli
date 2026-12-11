@@ -1,8 +1,8 @@
-import { Exception } from "@/services/exception";
-import { argon2idRaw } from "./argon2";
-import { fromBase64Url, normalizePassword, randomBytes, toBase64Url } from "./encoding";
-import { hkdfInfo } from "./labels";
-import type { KdfParams } from "./types";
+import { CoreError } from "./errors.ts";
+import { argon2idRaw } from "./argon2.ts";
+import { fromBase64Url, normalizePassword, randomBytes, toBase64Url } from "./encoding.ts";
+import { hkdfInfo } from "./labels.ts";
+import type { KdfParams } from "./types.ts";
 
 export const DEFAULT_KDF_PARAMS: Omit<KdfParams, "salt"> = { alg: "argon2id", v: 19, m: 65536, t: 3, p: 1 };
 export const KDF_FLOOR = { m: 19456, t: 2 } as const;
@@ -18,7 +18,7 @@ export function isKdfAboveFloor(params: Pick<KdfParams, "m" | "t">): boolean {
 
 /** El cliente lo aplica a lo que recibe del server: un server comprometido no puede rebajar el costo */
 export function assertKdfFloor(params: Pick<KdfParams, "m" | "t">): void {
-	if (!isKdfAboveFloor(params)) throw new Exception("VAULT_DECRYPT_ERROR", 422, { message: "vaultCrypto.errors.kdfTooWeak" });
+	if (!isKdfAboveFloor(params)) throw new CoreError("KDF_TOO_WEAK", 422);
 }
 
 /** No aplica el piso: los tests usan parámetros bajos */

@@ -1,8 +1,8 @@
 import { z } from "zod";
 
-import { EnvelopeSchema, ItemUidSchema, PublicKeySchema } from "@/services/vault-crypto/schemas";
+import { EnvelopeSchema, ItemUidSchema, PublicKeySchema } from "../crypto/schemas.ts";
 
-import type { MachineKind, MachineScope } from "./machine";
+import type { MachineKind, MachineScope } from "./machine-types.ts";
 
 /**
  * Contrato de `/api/v1/*`. Lo importan los route handlers y el CLI: sin `@/constants/environments`, `@/modules/database`, mongoose ni `next/*`.

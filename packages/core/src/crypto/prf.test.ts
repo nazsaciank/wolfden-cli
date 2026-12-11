@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { toBase64Url, utf8Encode } from "./encoding";
-import { extractPrfOutput, PRF_SALT, withPrfEval } from "./prf";
+import { toBase64Url, utf8Encode } from "./encoding.ts";
+import { extractPrfOutput, PRF_SALT, withPrfEval } from "./prf.ts";
 
 describe("PRF de passkey", () => {
 	test("PRF_SALT es SHA-256 de la etiqueta", async () => {

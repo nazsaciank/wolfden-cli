@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { concatBytes, fromBase64Url, normalizePassword, randomBytes, toBase64Url, utf8Decode, utf8Encode } from "./encoding";
+import { concatBytes, fromBase64Url, normalizePassword, randomBytes, toBase64Url, utf8Decode, utf8Encode } from "./encoding.ts";
 
 describe("codificación base64url", () => {
 	for (const length of [0, 1, 31, 32, 65]) {
@@ -11,7 +11,7 @@ describe("codificación base64url", () => {
 		});
 	}
 
-	test("un string fuera del alfabeto lanza Exception", () => {
+	test("un string fuera del alfabeto lanza CoreError", () => {
 		for (const bad of ["abc+/=", "a b"]) {
 			let thrown: unknown = null;
 			try {

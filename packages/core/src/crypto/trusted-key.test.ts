@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { wrapItemKeyForVault } from "./item-secret";
-import { sealTrustToken, verifyTrustToken } from "./trusted-key";
-import { fails } from "./vault-crypto.test-utils";
-import { generateVaultId, generateVaultKey, importVaultKey } from "./vault-key";
+import { wrapItemKeyForVault } from "./item-secret.ts";
+import { sealTrustToken, verifyTrustToken } from "./trusted-key.ts";
+import { fails } from "./vault-crypto.test-utils.ts";
+import { generateVaultId, generateVaultKey, importVaultKey } from "./vault-key.ts";
 
 const PEER_UID = "peer-uid-0001";
 const PUBLIC_KEY_ID = "K".repeat(22);

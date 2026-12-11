@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { randomBytes, toBase64Url, utf8Decode, utf8Encode } from "./encoding";
-import { importAesKey } from "./envelope";
-import { fingerprint, generateUserKeyPair, publicKeyId, unwrapPrivateKey, wrapPrivateKey } from "./keypair";
-import { fails } from "./vault-crypto.test-utils";
-import { openSealed,sealToPublicKey } from "./seal";
+import { randomBytes, toBase64Url, utf8Decode, utf8Encode } from "./encoding.ts";
+import { importAesKey } from "./envelope.ts";
+import { fingerprint, generateUserKeyPair, publicKeyId, unwrapPrivateKey, wrapPrivateKey } from "./keypair.ts";
+import { fails } from "./vault-crypto.test-utils.ts";
+import { openSealed,sealToPublicKey } from "./seal.ts";
 
 describe("par de claves y huella", () => {
 	test("la pública raw mide 65 bytes y empieza con 0x04", async () => {

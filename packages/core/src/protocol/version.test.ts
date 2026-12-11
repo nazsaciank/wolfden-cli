@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { compareSemver, parseClientHeader } from "./version";
+import { compareSemver, parseClientHeader } from "./version.ts";
 
 describe("compareSemver", () => {
 	test("compara numéricamente", () => {

@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { argon2id } from "@noble/hashes/argon2.js";
-import { Exception } from "@/services/exception";
-import { argon2idRaw } from "./argon2";
-import { aad } from "./labels";
-import { openSymmetric, sealSymmetric } from "./envelope";
-import { toBase64Url, utf8Encode } from "./encoding";
-import { DEFAULT_KDF_PARAMS, KDF_CEILING, KDF_FLOOR, assertKdfFloor, createKdfParams, deriveMasterKey, isKdfAboveFloor, splitMasterKey } from "./kdf";
-import { throws } from "./vault-crypto.test-utils";
-import type { KdfParams } from "./types";
+import { isCoreError } from "./errors.ts";
+import { argon2idRaw } from "./argon2.ts";
+import { aad } from "./labels.ts";
+import { openSymmetric, sealSymmetric } from "./envelope.ts";
+import { toBase64Url, utf8Encode } from "./encoding.ts";
+import { DEFAULT_KDF_PARAMS, KDF_CEILING, KDF_FLOOR, assertKdfFloor, createKdfParams, deriveMasterKey, isKdfAboveFloor, splitMasterKey } from "./kdf.ts";
+import { throws } from "./vault-crypto.test-utils.ts";
+import type { KdfParams } from "./types.ts";
 
 const LOW = { m: 1024, t: 1, p: 1 };
 const SALT = new Uint8Array(16).map((_, i) => i + 1);
@@ -48,8 +48,8 @@ describe("Argon2id known-answer", () => {
 		} catch (error) {
 			thrown = error;
 		}
-		expect(Exception.isException(thrown)).toBe(true);
-		expect((thrown as Exception).details?.message).toBe("vaultCrypto.errors.kdfTooWeak");
+		expect(isCoreError(thrown)).toBe(true);
+		expect(thrown).toMatchObject({ code: "KDF_TOO_WEAK", status: 422 });
 		expect(throws(() => assertKdfFloor(createKdfParams()))).toBe(false);
 	});
 });

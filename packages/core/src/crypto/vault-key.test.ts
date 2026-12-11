@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { randomBytes, utf8Decode, utf8Encode } from "./encoding";
-import { importAesKey, openSymmetric, sealSymmetric } from "./envelope";
-import { generateUserKeyPair } from "./keypair";
-import { aad } from "./labels";
-import { openSealed } from "./seal";
-import { fails } from "./vault-crypto.test-utils";
-import { derivePasskeyWrapKey, generateVaultId, generateVaultKey, importVaultKey, sealVaultKeyForRescue, unwrapVaultKey, wrapVaultKey } from "./vault-key";
+import { randomBytes, utf8Decode, utf8Encode } from "./encoding.ts";
+import { importAesKey, openSymmetric, sealSymmetric } from "./envelope.ts";
+import { generateUserKeyPair } from "./keypair.ts";
+import { aad } from "./labels.ts";
+import { openSealed } from "./seal.ts";
+import { fails } from "./vault-crypto.test-utils.ts";
+import { derivePasskeyWrapKey, generateVaultId, generateVaultKey, importVaultKey, sealVaultKeyForRescue, unwrapVaultKey, wrapVaultKey } from "./vault-key.ts";
 
 describe("llave de vault", () => {
 	test("generateVaultKey 32 B y vaultId de 22 chars", () => {

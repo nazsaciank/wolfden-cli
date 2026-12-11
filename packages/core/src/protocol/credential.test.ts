@@ -11,7 +11,7 @@ import {
 	parseAccessHalf,
 	parseCredential,
 	parseKeyHalf,
-} from "./credential";
+} from "./credential.ts";
 
 const UID = "abcdefghijkl";
 const KEY_ID = "A".repeat(22);

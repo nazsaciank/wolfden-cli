@@ -1,7 +1,7 @@
-import { fromBase64Url, randomBytes, toBase64Url, utf8Decode, utf8Encode } from "@/services/vault-crypto/encoding";
+import { fromBase64Url, randomBytes, toBase64Url, utf8Decode, utf8Encode } from "../crypto/encoding.ts";
 
-import { CREDENTIAL_PREFIX, LINK_CODE_ALPHABET, LINK_CODE_LENGTH } from "../constants/api";
-import type { MachineCredential } from "../types/machine";
+import { CREDENTIAL_PREFIX, LINK_CODE_ALPHABET, LINK_CODE_LENGTH } from "./constants.ts";
+import type { MachineCredential } from "./machine-types.ts";
 
 /**
  * la mitad de acceso autentica (el server guarda su sha256); la de llave abre la privada y el server nunca la ve.

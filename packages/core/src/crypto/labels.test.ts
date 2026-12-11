@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { utf8Decode } from "./encoding";
-import { aad, hkdfInfo } from "./labels";
-import { throws } from "./vault-crypto.test-utils";
+import { utf8Decode } from "./encoding.ts";
+import { aad, hkdfInfo } from "./labels.ts";
+import { throws } from "./vault-crypto.test-utils.ts";
 
 describe("AAD inyectivo", () => {
 	test("los casos válidos conservan los bytes históricos", () => {
@@ -58,5 +58,15 @@ describe("máquina", () => {
 	test("un uid o publicKeyId con '/' o '.' lanza", () => {
 		expect(throws(() => aad.machinePrivateKey("a/b", "k"))).toBe(true);
 		expect(throws(() => aad.machinePrivateKey("a", "k.z"))).toBe(true);
+	});
+
+	test("un contexto inválido lanza CoreError INVALID_REQUEST_BODY 400", () => {
+		let thrown: unknown;
+		try {
+			aad.machinePrivateKey("a/b", "k");
+		} catch (error) {
+			thrown = error;
+		}
+		expect(thrown).toMatchObject({ name: "CoreError", code: "INVALID_REQUEST_BODY", status: 400 });
 	});
 });

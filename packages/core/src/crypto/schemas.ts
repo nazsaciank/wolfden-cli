@@ -1,7 +1,7 @@
 import z from "zod";
-import { ENVELOPE_PATTERN } from "./envelope";
-import { ITEM_UID_PATTERN } from "./item-secret";
-import { SEALED_AUTH_PATTERN, SEALED_PATTERN } from "./seal";
+import { ENVELOPE_PATTERN } from "./envelope.ts";
+import { ITEM_UID_PATTERN } from "./item-secret.ts";
+import { SEALED_AUTH_PATTERN, SEALED_PATTERN } from "./seal.ts";
 
 /** Tope del ciphertext de un secret que acepta el server */
 export const CIPHERTEXT_MAX_LENGTH = 65536;

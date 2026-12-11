@@ -1,7 +1,7 @@
-import { randomBytes, utf8Decode, utf8Encode } from "./encoding";
-import { importAesKey, openSymmetric, sealSymmetric } from "./envelope";
-import { aad } from "./labels";
-import { openAuthenticated, sealAuthenticated } from "./seal";
+import { randomBytes, utf8Decode, utf8Encode } from "./encoding.ts";
+import { importAesKey, openSymmetric, sealSymmetric } from "./envelope.ts";
+import { aad } from "./labels.ts";
+import { openAuthenticated } from "./seal.ts";
 
 /** Mismo largo (NANOID_SIZE = 12) y alfabeto que los uid generados por nanoid en el server */
 export const ITEM_UID_PATTERN = /^[A-Za-z0-9_-]{12}$/;
@@ -34,20 +34,6 @@ export function wrapItemKeyForVault(vaultKey: CryptoKey, itemKey: Uint8Array, it
 
 export function unwrapItemKeyFromVault(vaultKey: CryptoKey, wrap: string, itemUid: string, keyEpoch: number, vaultId: string): Promise<Uint8Array> {
 	return openSymmetric(vaultKey, wrap, aad.itemKeyVault(itemUid, keyEpoch, vaultId));
-}
-
-export async function sealItemKey(input: {
-	senderPrivateKey: CryptoKey;
-	senderPublicRaw: Uint8Array;
-	senderKeyId: string;
-	recipientPublicRaw: Uint8Array;
-	recipientKeyId: string;
-	itemKey: Uint8Array;
-	itemUid: string;
-	keyEpoch: number;
-}): Promise<string> {
-	const context = aad.itemKeySealed(input.itemUid, input.keyEpoch, input.recipientKeyId, input.senderKeyId);
-	return sealAuthenticated(input.senderPrivateKey, input.senderPublicRaw, input.recipientPublicRaw, input.itemKey, context);
 }
 
 export async function openSealedItemKey(input: {

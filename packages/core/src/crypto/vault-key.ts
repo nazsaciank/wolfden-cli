@@ -1,7 +1,7 @@
-import { randomBytes, toBase64Url } from "./encoding";
-import { importAesKey, openSymmetric, sealSymmetric } from "./envelope";
-import { aad, hkdfInfo } from "./labels";
-import { sealToPublicKey } from "./seal";
+import { randomBytes, toBase64Url } from "./encoding.ts";
+import { importAesKey, openSymmetric, sealSymmetric } from "./envelope.ts";
+import { aad, hkdfInfo } from "./labels.ts";
+import { sealToPublicKey } from "./seal.ts";
 
 export function generateVaultKey(): Uint8Array {
 	return randomBytes(32);

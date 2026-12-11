@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { deriveRecoveryMaterial, generateRecoveryCode, generateRecoverySet, normalizeRecoveryCode, openRecoveryWrap } from "./recovery-code";
-import { fails } from "./vault-crypto.test-utils";
-import { generateVaultId, generateVaultKey } from "./vault-key";
+import { deriveRecoveryMaterial, generateRecoveryCode, generateRecoverySet, normalizeRecoveryCode, openRecoveryWrap } from "./recovery-code.ts";
+import { fails } from "./vault-crypto.test-utils.ts";
+import { generateVaultId, generateVaultKey } from "./vault-key.ts";
 
 describe("códigos de recuperación", () => {
 	test("formato del código", () => {

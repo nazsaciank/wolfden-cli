@@ -1,11 +1,11 @@
-import { Exception } from "@/services/exception";
-import { fromBase64Url, randomBytes, toBase64Url } from "./encoding";
+import { CoreError } from "./errors.ts";
+import { fromBase64Url, randomBytes, toBase64Url } from "./encoding.ts";
 
 export const ENVELOPE_PATTERN = /^v1\.[A-Za-z0-9_-]{16}\.[A-Za-z0-9_-]{22,}$/;
 
 const IV_LENGTH = 12;
 
-const decryptError = () => new Exception("VAULT_DECRYPT_ERROR", 422, { message: "vaultCrypto.errors.decrypt" });
+const decryptError = () => new CoreError("VAULT_DECRYPT_ERROR", 422);
 
 export async function importAesKey(raw: Uint8Array, extractable = false): Promise<CryptoKey> {
 	return globalThis.crypto.subtle.importKey("raw", raw as BufferSource, { name: "AES-GCM" }, extractable, ["encrypt", "decrypt"]);

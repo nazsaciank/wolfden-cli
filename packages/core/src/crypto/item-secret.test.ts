@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { decryptSecret, encryptSecret, generateItemKey, generateItemUid, ITEM_UID_PATTERN, openSealedItemKey, sealItemKey, unwrapItemKeyFromVault, wrapItemKeyForVault } from "./item-secret";
-import { generateUserKeyPair, publicKeyId } from "./keypair";
-import { aad } from "./labels";
-import { sealToPublicKey } from "./seal";
-import { fails } from "./vault-crypto.test-utils";
-import { generateVaultId, generateVaultKey, importVaultKey } from "./vault-key";
+import { decryptSecret, encryptSecret, generateItemKey, generateItemUid, ITEM_UID_PATTERN, openSealedItemKey, unwrapItemKeyFromVault, wrapItemKeyForVault } from "./item-secret.ts";
+import { sealItemKey } from "../seal/index.ts";
+import { generateUserKeyPair, publicKeyId } from "./keypair.ts";
+import { aad } from "./labels.ts";
+import { sealToPublicKey } from "./seal.ts";
+import { fails } from "./vault-crypto.test-utils.ts";
+import { generateVaultId, generateVaultKey, importVaultKey } from "./vault-key.ts";
 
 describe("llave por item", () => {
 	test("encrypt/decrypt round-trip", async () => {

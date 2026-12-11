@@ -1,8 +1,8 @@
-import { Exception } from "@/services/exception";
+import { CoreError } from "./errors.ts";
 
 const BASE64URL_PATTERN = /^[A-Za-z0-9_-]*$/;
 
-const decryptError = () => new Exception("VAULT_DECRYPT_ERROR", 422, { message: "vaultCrypto.errors.decrypt" });
+const decryptError = () => new CoreError("VAULT_DECRYPT_ERROR", 422);
 
 export function toBase64Url(bytes: Uint8Array): string {
 	let binary = "";

@@ -1,11 +1,11 @@
-import { Exception } from "@/services/exception";
-import { toBase64Url } from "./encoding";
-import { openSymmetric, sealSymmetric } from "./envelope";
-import { aad } from "./labels";
+import { CoreError } from "./errors.ts";
+import { toBase64Url } from "./encoding.ts";
+import { openSymmetric, sealSymmetric } from "./envelope.ts";
+import { aad } from "./labels.ts";
 
 const ECDH = { name: "ECDH", namedCurve: "P-256" } as const;
 
-const decryptError = () => new Exception("VAULT_DECRYPT_ERROR", 422, { message: "vaultCrypto.errors.decrypt" });
+const decryptError = () => new CoreError("VAULT_DECRYPT_ERROR", 422);
 
 /** La privada nace extraíble sólo para exportarla una vez (PKCS8) y envolverla; al desenvolverla ya no lo es */
 export async function generateUserKeyPair(): Promise<{ publicKeyRaw: Uint8Array; privateKey: CryptoKey }> {

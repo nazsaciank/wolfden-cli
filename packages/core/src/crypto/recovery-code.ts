@@ -1,7 +1,7 @@
-import { Exception } from "@/services/exception";
-import { randomBytes, toBase64Url, utf8Encode } from "./encoding";
-import { aad, hkdfInfo, type HkdfLabel } from "./labels";
-import { unwrapVaultKey, wrapVaultKey } from "./vault-key";
+import { CoreError } from "./errors.ts";
+import { randomBytes, toBase64Url, utf8Encode } from "./encoding.ts";
+import { aad, hkdfInfo, type HkdfLabel } from "./labels.ts";
+import { unwrapVaultKey, wrapVaultKey } from "./vault-key.ts";
 
 export const RECOVERY_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 export const RECOVERY_CODE_LENGTH = 20;
@@ -58,7 +58,7 @@ export async function generateRecoverySet(
 
 export async function openRecoveryWrap(code: string, wrap: string, vaultId: string): Promise<Uint8Array> {
 	const normalized = normalizeRecoveryCode(code);
-	if (!normalized) throw new Exception("VAULT_DECRYPT_ERROR", 422, { message: "vaultCrypto.errors.decrypt" });
+	if (!normalized) throw new CoreError("VAULT_DECRYPT_ERROR", 422);
 	const { wrapKey } = await deriveRecoveryMaterial(normalized);
 	return unwrapVaultKey(wrapKey, wrap, aad.recoveryWrap(vaultId));
 }

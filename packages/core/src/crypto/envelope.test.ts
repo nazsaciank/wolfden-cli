@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { fromBase64Url, randomBytes, toBase64Url, utf8Encode } from "./encoding";
-import { fails } from "./vault-crypto.test-utils";
-import { ENVELOPE_PATTERN,importAesKey, openSymmetric, sealSymmetric } from "./envelope";
+import { fromBase64Url, randomBytes, toBase64Url, utf8Encode } from "./encoding.ts";
+import { fails } from "./vault-crypto.test-utils.ts";
+import { ENVELOPE_PATTERN,importAesKey, openSymmetric, sealSymmetric } from "./envelope.ts";
 
 const aad = utf8Encode("aad-1");
 

@@ -1,8 +1,8 @@
-import { Exception } from "@/services/exception";
-import { utf8Encode } from "./encoding";
-import { openSymmetric, sealSymmetric } from "./envelope";
-import { importPrivateKey } from "./keypair";
-import { aad, hkdfInfo } from "./labels";
+import { CoreError } from "./errors.ts";
+import { utf8Encode } from "./encoding.ts";
+import { openSymmetric, sealSymmetric } from "./envelope.ts";
+import { importPrivateKey } from "./keypair.ts";
+import { aad, hkdfInfo } from "./labels.ts";
 
 const KEY_HALF_LENGTH = 32;
 
@@ -11,7 +11,7 @@ const KEY_HALF_LENGTH = 32;
  * Sin Argon2: la mitad ya tiene 256 bits de entropía.
  */
 async function deriveWrapKey(keyHalf: Uint8Array, machineUid: string): Promise<CryptoKey> {
-	if (!(keyHalf instanceof Uint8Array) || keyHalf.length !== KEY_HALF_LENGTH) throw new Exception("VAULT_DECRYPT_ERROR", 422, { message: "vaultCrypto.errors.decrypt" });
+	if (!(keyHalf instanceof Uint8Array) || keyHalf.length !== KEY_HALF_LENGTH) throw new CoreError("VAULT_DECRYPT_ERROR", 422);
 	const base = await globalThis.crypto.subtle.importKey("raw", keyHalf as BufferSource, "HKDF", false, ["deriveKey"]);
 	return globalThis.crypto.subtle.deriveKey(
 		{ name: "HKDF", hash: "SHA-256", salt: utf8Encode(machineUid) as BufferSource, info: hkdfInfo("machine-wrap") as BufferSource },

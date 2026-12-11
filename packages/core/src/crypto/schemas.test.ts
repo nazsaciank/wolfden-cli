@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { generateUserKeyPair, publicKeyId, wrapPrivateKey } from "./keypair";
-import { aad } from "./labels";
-import { generateRecoverySet } from "./recovery-code";
-import { AuthKeySchema, CIPHERTEXT_MAX_LENGTH, CiphertextSchema, KdfParamsSchema, PublicKeySchema, RecoveryEntriesSchema, VaultSetupSchema } from "./schemas";
-import { generateVaultId, generateVaultKey, importVaultKey, sealVaultKeyForRescue, wrapVaultKey } from "./vault-key";
-import { randomBytes, toBase64Url } from "./encoding";
-import { importAesKey } from "./envelope";
+import { generateUserKeyPair, publicKeyId, wrapPrivateKey } from "./keypair.ts";
+import { aad } from "./labels.ts";
+import { generateRecoverySet } from "./recovery-code.ts";
+import { AuthKeySchema, CIPHERTEXT_MAX_LENGTH, CiphertextSchema, KdfParamsSchema, PublicKeySchema, RecoveryEntriesSchema, VaultSetupSchema } from "./schemas.ts";
+import { generateVaultId, generateVaultKey, importVaultKey, sealVaultKeyForRescue, wrapVaultKey } from "./vault-key.ts";
+import { randomBytes, toBase64Url } from "./encoding.ts";
+import { importAesKey } from "./envelope.ts";
 
 const message = (result: { success: boolean; error?: { issues: { message: string }[] } }) => result.error?.issues[0]?.message;
 
