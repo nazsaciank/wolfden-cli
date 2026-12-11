@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      # oven-sh/setup-bun v2.0.2. Misma versión con la que `release:cli` compila los binarios.
+      # oven-sh/setup-bun v2.0.2. Misma versión con la que `build:binaries` compila los binarios.
       - uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76
         with:
           bun-version: "1.2.22"
