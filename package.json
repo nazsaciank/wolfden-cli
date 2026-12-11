@@ -15,6 +15,8 @@
 		"lint:workflows": "bun run scripts/lint-workflows.ts",
 		"smoke:pack": "bun run scripts/smoke-pack.ts",
 		"check:public": "bun run scripts/check-public.ts",
+		"first-release": "bun run scripts/first-release.ts",
+		"release": "bun run scripts/release.ts",
 		"cli:check-runners": "bun run scripts/check-cli-runners.ts",
 		"npm:bootstrap": "bun run scripts/npm-bootstrap.ts",
 		"github:setup": "bun run scripts/github-setup.ts",

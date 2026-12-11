@@ -1,0 +1,270 @@
+import { createHash } from "node:crypto";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { arch, platform, tmpdir } from "node:os";
+import { join } from "node:path";
+import { createInterface } from "node:readline/promises";
+import { CLI_VERSION } from "../packages/cli/src/version.ts";
+import { expectedAssets, fileName, TARGETS } from "./build-binaries.ts";
+import { checkPrecondition, hasCommand, parseFlags, printSummary, runStep, sh, waitFor, type StepResult } from "./lib/checkpoint.ts";
+
+/**
+ * Release por tag en un comando: `bun run release`. Verifica precondiciones, crea y pushea el tag anotado `v<ver>`, espera el workflow, pide
+ * (siempre, sin `--yes`) aprobar el environment `release`, verifica lo publicado (npm con atestación, assets, sha256, atestación de GitHub) y
+ * ofrece mergear el PR de hashes de la action `setup`. `--dry-run` sólo lee: no crea tag, no pushea, no aprueba, no mergea.
+ */
+
+export const REPO = "nazsaciank/wolfden-cli";
+export const OWNER_LOGIN = "nazsaciank";
+export const WORKFLOW = "release.yml";
+export const PACKAGE_NAMES = ["@wolfden-vault/core", "@wolfden-vault/cli"] as const;
+
+export const tagName = (version: string) => `v${version}`;
+
+/** Mapa archivo -> sha256 de un `SHA256SUMS` (`<hash>  <archivo>`). Una línea mal formada tira. */
+export function parseSha256Sums(text: string): Map<string, string> {
+	const map = new Map<string, string>();
+	for (const line of text.split("\n")) {
+		if (!line.trim()) continue;
+		const match = /^([0-9a-f]{64}) {2}(\S+)$/.exec(line);
+		if (!match) throw new Error(`línea inválida en SHA256SUMS: '${line}'`);
+		map.set(match[2], match[1]);
+	}
+	if (map.size === 0) throw new Error("SHA256SUMS vacío");
+	return map;
+}
+
+export interface WorkflowRun {
+	databaseId: number;
+	headSha: string;
+	headBranch?: string;
+	event?: string;
+	status?: string;
+	conclusion?: string | null;
+}
+
+/** La corrida de release del tag con el commit local; la más nueva si hay reintentos. Descarta otros commits, otros tags y otros eventos. */
+export function pickReleaseRun(runs: WorkflowRun[], tag: string, sha: string): WorkflowRun | undefined {
+	return runs
+		.filter((run) => run.headSha === sha && (run.headBranch === undefined || run.headBranch === tag) && (run.event === undefined || run.event === "push"))
+		.sort((a, b) => b.databaseId - a.databaseId)[0];
+}
+
+/** Asset del binario para una plataforma de Node (`darwin`, `linux`, `win32`) y arquitectura. */
+export function hostAsset(os: string, cpu: string): string | undefined {
+	const osName = os === "win32" ? "windows" : os;
+	const normalized = cpu === "arm64" ? "arm64" : "x64";
+	const target = TARGETS.find((t) => t.os === osName && t.arch === normalized);
+	return target ? fileName(target) : undefined;
+}
+
+/** Diferencia entre los assets publicados y los esperados. */
+export function diffAssets(actual: string[], expected: string[]): { missing: string[]; extra: string[] } {
+	return { missing: expected.filter((name) => !actual.includes(name)), extra: actual.filter((name) => !expected.includes(name)) };
+}
+
+export const setupUsesLine = (sha: string) => `uses: ${REPO}/setup@${sha}`;
+
+async function confirm(question: string): Promise<boolean> {
+	if (!process.stdin.isTTY) return false;
+	const rl = createInterface({ input: process.stdin, output: process.stdout });
+	try {
+		return /^y(es)?$/i.test((await rl.question(`${question} [y/N] `)).trim());
+	} finally {
+		rl.close();
+	}
+}
+
+const gh = (...args: string[]) => sh(["gh", ...args]);
+const git = (...args: string[]) => sh(["git", ...args]);
+
+async function listRuns(): Promise<WorkflowRun[]> {
+	const out = await gh("run", "list", "--repo", REPO, "--workflow", WORKFLOW, "--limit", "20", "--json", "databaseId,headSha,headBranch,event,status,conclusion");
+	return JSON.parse(out) as WorkflowRun[];
+}
+
+async function runJobs(id: number): Promise<{ name: string; status: string; conclusion: string | null }[]> {
+	const out = await gh("run", "view", String(id), "--repo", REPO, "--json", "jobs");
+	return (JSON.parse(out) as { jobs: { name: string; status: string; conclusion: string | null }[] }).jobs;
+}
+
+async function pending(id: number): Promise<{ id: number; name: string }[]> {
+	const out = await gh("api", `repos/${REPO}/actions/runs/${id}/pending_deployments`);
+	return (JSON.parse(out) as { environment: { id: number; name: string } }[]).map((entry) => entry.environment);
+}
+
+const sha256 = async (path: string) => createHash("sha256").update(await readFile(path)).digest("hex");
+
+async function main(): Promise<void> {
+	const { dryRun } = parseFlags(process.argv.slice(2));
+	const results: StepResult[] = [];
+	const ctx = { dryRun, results };
+	const version = CLI_VERSION;
+	const tag = tagName(version);
+	const skipped = (name: string) => results.push({ name: `(dry-run) ${name}`, status: "warn", detail: "no se ejecuta" });
+	let sha = "";
+
+	try {
+		await checkPrecondition("gh instalado y logueado", async () => {
+			if (!(await hasCommand("gh"))) throw new Error("instalá la CLI de GitHub (gh)");
+			const login = await gh("api", "user", "--jq", ".login");
+			if (login !== OWNER_LOGIN) throw new Error(`gh está logueado como '${login}', se esperaba '${OWNER_LOGIN}'`);
+			return login;
+		}, ctx);
+		await checkPrecondition("rama main", async () => {
+			const branch = await git("rev-parse", "--abbrev-ref", "HEAD");
+			if (branch !== "main") throw new Error(`estás en '${branch}', pasá a main`);
+		}, ctx);
+		await checkPrecondition("árbol limpio", async () => {
+			if (await git("status", "--porcelain")) throw new Error("hay cambios sin commitear");
+		}, ctx);
+		await checkPrecondition("main igual a origin/main", async () => {
+			await git("fetch", "origin");
+			const [local, remote] = [await git("rev-parse", "main"), await git("rev-parse", "origin/main")];
+			if (local !== remote) throw new Error("main local difiere de origin/main: pusheá o actualizá antes");
+		}, ctx);
+		sha = await git("rev-parse", "HEAD");
+		await checkPrecondition(`version:check ${tag}`, async () => void (await sh(["bun", "run", "version:check", tag])), ctx);
+		await checkPrecondition("build", async () => void (await sh(["bun", "run", "build"])), ctx);
+		await checkPrecondition("tests", async () => void (await sh(["bun", "run", "test"])), ctx);
+		await checkPrecondition("check:public --history", async () => void (await sh(["bun", "run", "check:public", "--history"])), ctx);
+
+		// 1. tag anotado, idempotente
+		const localTag = await git("rev-parse", "--verify", "--quiet", `refs/tags/${tag}^{commit}`).catch(() => "");
+		const remoteTag = (await git("ls-remote", "origin", `refs/tags/${tag}^{}`).catch(() => "")).split(/\s+/)[0] ?? "";
+		for (const [where, existing] of [["local", localTag], ["remoto", remoteTag]] as const) {
+			if (existing && existing !== sha) {
+				results.push({ name: `tag ${tag} ${where}`, status: "fail", detail: `ya existe apuntando a ${existing.slice(0, 7)}, no a ${sha.slice(0, 7)}` });
+				throw new Error("tag en otro commit");
+			}
+		}
+		if (localTag) results.push({ name: `tag ${tag}`, status: "warn", detail: "ya existe en este commit: se reutiliza" });
+		else if (dryRun) skipped(`git tag -a ${tag}`);
+		else await runStep(`tag anotado ${tag}`, async () => void (await git("tag", "-a", tag, "-m", `wolfden ${version}`)), results);
+
+		// 2. push del tag
+		if (remoteTag) results.push({ name: `push ${tag}`, status: "warn", detail: "el tag ya está en origin" });
+		else if (dryRun) skipped(`git push origin ${tag}`);
+		else await runStep(`push ${tag}`, async () => void (await git("push", "origin", tag)), results);
+
+		// 3. workflow y aprobación
+		if (dryRun) {
+			skipped(`esperar la corrida de ${WORKFLOW} y pedir aprobación del environment release`);
+		} else {
+			let run: WorkflowRun | undefined;
+			await runStep(`corrida de ${WORKFLOW}`, async () => {
+				const found = await waitFor(async () => !!(run = pickReleaseRun(await listRuns(), tag, sha)), { timeoutMs: 5 * 60_000, intervalMs: 5_000 });
+				if (!found || !run) throw new Error(`no apareció la corrida de ${WORKFLOW} para ${tag}`);
+				return `#${run.databaseId}`;
+			}, results);
+			const id = (run as unknown as WorkflowRun).databaseId;
+			if ((await listRuns().then((runs) => runs.find((r) => r.databaseId === id)))?.status !== "completed") {
+				await runStep("esperar la aprobación pendiente", async () => {
+					const ready = await waitFor(async () => {
+						const current = (await listRuns()).find((r) => r.databaseId === id);
+						if (current?.status === "completed") return true;
+						return (await pending(id)).length > 0;
+					}, { timeoutMs: 30 * 60_000, intervalMs: 10_000 });
+					if (!ready) throw new Error("el workflow no llegó a pedir aprobación (¿falló verify o build?)");
+				}, results);
+			}
+			const waiting = await pending(id);
+			if (waiting.length > 0) {
+				const jobs = await runJobs(id);
+				for (const job of jobs) console.log(`  job ${job.name}: ${job.conclusion ?? job.status}`);
+				console.log("\nAprobá en el navegador o acá. La configuración de trusted publishing de npm vence a los 2 días de configurada.");
+				console.log(`https://github.com/${REPO}/actions/runs/${id}`);
+				if (!(await confirm(`¿Aprobar la publicación de ${tag} en npm y Releases?`))) {
+					results.push({ name: "aprobación del environment release", status: "fail", detail: "no aprobaste: nada se publicó (relanzá `bun run release` para retomar)" });
+					throw new Error("sin aprobación");
+				}
+				await runStep("aprobar environment release", async () => {
+					await gh("api", "-X", "POST", `repos/${REPO}/actions/runs/${id}/pending_deployments`, "-f", "state=approved", "-f", `comment=release ${tag}`, ...waiting.flatMap((env) => ["-F", `environment_ids[]=${env.id}`]));
+				}, results);
+			}
+			await runStep("conclusión del workflow", async () => {
+				let conclusion: string | null | undefined;
+				const done = await waitFor(async () => {
+					const current = (await listRuns()).find((r) => r.databaseId === id);
+					conclusion = current?.conclusion;
+					return current?.status === "completed";
+				}, { timeoutMs: 30 * 60_000, intervalMs: 15_000 });
+				if (!done) throw new Error("el workflow no terminó a tiempo");
+				if (conclusion !== "success") throw new Error(`el workflow terminó en '${conclusion}': https://github.com/${REPO}/actions/runs/${id}`);
+			}, results);
+		}
+
+		// 5. verificación post-publicación
+		if (dryRun) {
+			skipped(`verificar npm (${PACKAGE_NAMES.join(", ")}@${version} con atestación), assets, sha256 y gh attestation verify --signer-workflow`);
+		} else {
+			for (const name of PACKAGE_NAMES) {
+				await runStep(`npm ${name}@${version} con atestación`, async () => {
+					const published = await sh(["npm", "view", `${name}@${version}`, "version"]);
+					if (published !== version) throw new Error(`npm devolvió '${published}'`);
+					const attestations = await sh(["npm", "view", `${name}@${version}`, "dist.attestations", "--json"]).catch(() => "");
+					if (!attestations || attestations === "undefined") throw new Error("sin dist.attestations");
+				}, results);
+			}
+			await runStep("assets del Release", async () => {
+				const out = JSON.parse(await gh("release", "view", tag, "--repo", REPO, "--json", "assets")) as { assets: { name: string }[] };
+				const { missing, extra } = diffAssets(out.assets.map((a) => a.name), expectedAssets(version));
+				if (missing.length || extra.length) throw new Error(`faltan: ${missing.join(", ") || "-"}; sobran: ${extra.join(", ") || "-"}`);
+				return `${out.assets.length} assets`;
+			}, results);
+			await runStep("sha256 y atestación del binario del host", async () => {
+				const asset = hostAsset(platform(), arch());
+				if (!asset) throw new Error(`sin binario para ${platform()}/${arch()}`);
+				const dir = await mkdtemp(join(tmpdir(), "wolfden-release-"));
+				try {
+					await gh("release", "download", tag, "--repo", REPO, "--pattern", asset, "--pattern", "SHA256SUMS", "--dir", dir);
+					const expected = parseSha256Sums(await readFile(join(dir, "SHA256SUMS"), "utf8")).get(asset);
+					const actual = await sha256(join(dir, asset));
+					if (!expected || expected !== actual) throw new Error(`sha256 de ${asset} no coincide con SHA256SUMS`);
+					await gh("attestation", "verify", join(dir, asset), "--repo", REPO, "--signer-workflow", `${REPO}/.github/workflows/${WORKFLOW}`);
+					return asset;
+				} finally {
+					await rm(dir, { recursive: true, force: true });
+				}
+			}, results);
+		}
+
+		// 6. PR de hashes
+		const branch = `setup-hashes/${tag}`;
+		if (dryRun) {
+			skipped(`mostrar el diff del PR ${branch}, pedir confirmación y mergear`);
+		} else {
+			let pr: { number: number; url: string } | undefined;
+			const merged = JSON.parse(await gh("pr", "list", "--repo", REPO, "--head", branch, "--state", "merged", "--json", "number")) as unknown[];
+			if (merged.length > 0) {
+				results.push({ name: `PR ${branch}`, status: "warn", detail: "ya estaba mergeado" });
+			} else {
+				await runStep(`PR ${branch}`, async () => {
+					const found = await waitFor(async () => {
+						const list = JSON.parse(await gh("pr", "list", "--repo", REPO, "--head", branch, "--state", "open", "--json", "number,url")) as { number: number; url: string }[];
+						pr = list[0];
+						return !!pr;
+					}, { timeoutMs: 5 * 60_000, intervalMs: 10_000 });
+					if (!found || !pr) throw new Error(`no apareció el PR ${branch}`);
+					return pr.url;
+				}, results);
+				const opened = pr as unknown as { number: number; url: string };
+				console.log(await gh("pr", "diff", String(opened.number), "--repo", REPO));
+				if (!(await confirm(`¿Mergear los hashes de ${tag}?`))) {
+					results.push({ name: "merge de hashes", status: "fail", detail: `no mergeaste: revisá ${opened.url} y relanzá` });
+					throw new Error("sin merge");
+				}
+				await runStep("merge de hashes", async () => void (await gh("pr", "merge", String(opened.number), "--repo", REPO, "--squash", "--delete-branch")), results);
+			}
+			await runStep("actualizar main", async () => void (await git("pull", "--ff-only", "origin", "main")), results);
+			const head = await git("rev-parse", "HEAD");
+			console.log(`\nFijá esta línea en los workflows de los consumidores:\n  ${setupUsesLine(head)}`);
+			results.push({ name: "línea para fijar", status: "ok", detail: setupUsesLine(head) });
+		}
+	} catch (error) {
+		if (!results.some((result) => result.status === "fail")) results.push({ name: "error inesperado", status: "fail", detail: error instanceof Error ? error.message : String(error) });
+	} finally {
+		printSummary(results);
+	}
+}
+
+if (import.meta.main) await main();
