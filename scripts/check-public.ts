@@ -14,7 +14,18 @@ const PATTERNS: { name: string; regex: RegExp }[] = [
 	{ name: "ruta del repo privado", regex: /wolfden-vault\/(src|scripts|cli|\.plan[n]ing)\// },
 ];
 
+/** Únicos mails que pueden firmar un commit (autor o committer) del repo público. */
+export const ALLOWED_COMMIT_EMAILS = ["nciancaglini@wolfden.com.ar"];
+
 export type Finding = { path: string; line: number; pattern: string };
+
+/** Marca un commit cuyo autor o committer no usa la identidad pública del repo */
+export function findIdentityProblems(authorEmail: string, committerEmail: string, label: string): Finding[] {
+	const findings: Finding[] = [];
+	if (!ALLOWED_COMMIT_EMAILS.includes(authorEmail)) findings.push({ path: label, line: 0, pattern: "mail de autor no público" });
+	if (!ALLOWED_COMMIT_EMAILS.includes(committerEmail)) findings.push({ path: label, line: 0, pattern: "mail de committer no público" });
+	return findings;
+}
 
 /** Devuelve cada línea de `text` que matchea una referencia interna */
 export function findInternalReferences(text: string, path: string): Finding[] {
@@ -54,6 +65,8 @@ function scanHistory(): Finding[] {
 	if (!hasCommits()) return findings;
 	for (const commit of git(["rev-list", "--all"]).split("\n").filter(Boolean)) {
 		findings.push(...findInternalReferences(git(["log", "-1", "--format=%B", commit]), `commit ${commit.slice(0, 8)} (mensaje)`));
+		const [authorEmail = "", committerEmail = ""] = git(["log", "-1", "--format=%ae%n%ce", commit]).split("\n");
+		findings.push(...findIdentityProblems(authorEmail, committerEmail, `commit ${commit.slice(0, 8)}`));
 		for (const path of git(["ls-tree", "-r", "--name-only", commit]).split("\n").filter(Boolean)) {
 			if (path === "LICENSE") continue;
 			const content = Bun.spawnSync(["git", "show", `${commit}:${path}`], { stdout: "pipe", stderr: "pipe", maxBuffer: 50_000_000 }).stdout.toString();

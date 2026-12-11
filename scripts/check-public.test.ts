@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { findInternalReferences } from "./check-public";
+import { ALLOWED_COMMIT_EMAILS, findIdentityProblems, findInternalReferences } from "./check-public";
 
 const decision = ["D", "17"].join("-");
 const phase = ["Phase", "8"].join(" ");
@@ -18,6 +18,13 @@ describe("check-public", () => {
 
 	test("informa archivo y número de línea", () => {
 		expect(findInternalReferences(`ok\n${decision}`, "x.ts")).toEqual([{ path: "x.ts", line: 2, pattern: "id de decisión" }]);
+	});
+
+	test("sólo acepta la identidad pública como autor y committer", () => {
+		const [allowed] = ALLOWED_COMMIT_EMAILS;
+		expect(findIdentityProblems(allowed, allowed, "commit a")).toEqual([]);
+		expect(findIdentityProblems("alguien@example.com", allowed, "commit a")).toEqual([{ path: "commit a", line: 0, pattern: "mail de autor no público" }]);
+		expect(findIdentityProblems(allowed, "alguien@example.com", "commit a")).toEqual([{ path: "commit a", line: 0, pattern: "mail de committer no público" }]);
 	});
 
 	test("el código fuente del barrido no se auto-marca", async () => {
