@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { constants } from "node:fs";
 import { access } from "node:fs/promises";
 import { delimiter, join } from "node:path";
+import { createInterface } from "node:readline/promises";
 
 export type StepStatus = "ok" | "warn" | "fail";
 export type StepResult = { name: string; status: StepStatus; detail?: string };
@@ -99,4 +100,23 @@ export async function hasCommand(cmd: string): Promise<boolean> {
 		}
 	}
 	return false;
+}
+
+/** Respuesta afirmativa a una confirmación: `s`, `si`, `sí`, `y` o `yes`, sin importar mayúsculas. Cualquier otra cosa (incluido Enter) es no. */
+export function isYes(answer: string): boolean {
+	return /^(s|si|sí|y|yes)$/i.test(answer.trim());
+}
+
+/** Pregunta en la terminal. Sin terminal interactiva devuelve false: nunca confirma solo. */
+export async function confirm(question: string): Promise<boolean> {
+	if (!process.stdin.isTTY) {
+		console.log(`${question} (sin terminal interactiva: se toma como no)`);
+		return false;
+	}
+	const rl = createInterface({ input: process.stdin, output: process.stdout });
+	try {
+		return isYes(await rl.question(`${question} [s/N] `));
+	} finally {
+		rl.close();
+	}
 }

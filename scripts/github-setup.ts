@@ -1,6 +1,5 @@
 import { spawn } from "node:child_process";
-import { createInterface } from "node:readline/promises";
-import { checkPrecondition, hasCommand, parseFlags, printSummary, runStep, sh, type StepResult } from "./lib/checkpoint";
+import { checkPrecondition, confirm, hasCommand, parseFlags, printSummary, runStep, sh, type StepResult } from "./lib/checkpoint";
 
 /**
  * Alta y configuración del repo público en un comando: `bun run github:setup`. Cada paso lee primero el estado y sólo escribe lo que falta
@@ -148,16 +147,6 @@ async function readState(): Promise<RepoState> {
 				}
 			: null,
 	};
-}
-
-async function confirm(question: string): Promise<boolean> {
-	if (!process.stdin.isTTY) return false;
-	const rl = createInterface({ input: process.stdin, output: process.stdout });
-	try {
-		return /^y(es)?$/i.test((await rl.question(`${question} [y/N] `)).trim());
-	} finally {
-		rl.close();
-	}
 }
 
 const must = (ok: boolean, what: string) => {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { checkPrecondition, parseFlags, summaryExitCode, waitFor, type StepResult } from "./checkpoint";
+import { checkPrecondition, isYes, parseFlags, summaryExitCode, waitFor, type StepResult } from "./checkpoint";
 
 describe("parseFlags", () => {
 	test("lee dry-run y yes", () => {
@@ -40,5 +40,14 @@ describe("waitFor", () => {
 		let t = 0;
 		const ok = await waitFor(async () => false, { timeoutMs: 50, intervalMs: 10, now: () => t, sleep: async (ms) => void (t += ms) });
 		expect(ok).toBe(false);
+	});
+});
+
+describe("isYes", () => {
+	test("acepta s, si, sí, y y yes en cualquier caja y con espacios", () => {
+		for (const answer of ["s", "S", "si", "Sí", "SÍ", "y", "Yes", " si "]) expect(isYes(answer)).toBe(true);
+	});
+	test("Enter, no y cualquier otra cosa es no", () => {
+		for (const answer of ["", "n", "no", "N", "sii", "ok", "1"]) expect(isYes(answer)).toBe(false);
 	});
 });

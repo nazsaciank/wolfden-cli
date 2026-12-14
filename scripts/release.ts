@@ -2,10 +2,9 @@ import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { arch, platform, tmpdir } from "node:os";
 import { join } from "node:path";
-import { createInterface } from "node:readline/promises";
 import { CLI_VERSION } from "../packages/cli/src/version.ts";
 import { expectedAssets, fileName, TARGETS } from "./build-binaries.ts";
-import { checkPrecondition, hasCommand, parseFlags, printSummary, runStep, sh, waitFor, type StepResult } from "./lib/checkpoint.ts";
+import { checkPrecondition, confirm, hasCommand, parseFlags, printSummary, runStep, sh, waitFor, type StepResult } from "./lib/checkpoint.ts";
 
 /**
  * Release por tag en un comando: `bun run release`. Verifica precondiciones, crea y pushea el tag anotado `v<ver>`, espera el workflow, pide
@@ -63,16 +62,6 @@ export function diffAssets(actual: string[], expected: string[]): { missing: str
 }
 
 export const setupUsesLine = (sha: string) => `uses: ${REPO}/setup@${sha}`;
-
-async function confirm(question: string): Promise<boolean> {
-	if (!process.stdin.isTTY) return false;
-	const rl = createInterface({ input: process.stdin, output: process.stdout });
-	try {
-		return /^y(es)?$/i.test((await rl.question(`${question} [y/N] `)).trim());
-	} finally {
-		rl.close();
-	}
-}
 
 const gh = (...args: string[]) => sh(["gh", ...args]);
 const git = (...args: string[]) => sh(["git", ...args]);
@@ -173,13 +162,19 @@ async function main(): Promise<void> {
 				for (const job of jobs) console.log(`  job ${job.name}: ${job.conclusion ?? job.status}`);
 				console.log("\nAprobá en el navegador o acá. La configuración de trusted publishing de npm vence a los 2 días de configurada.");
 				console.log(`https://github.com/${REPO}/actions/runs/${id}`);
-				if (!(await confirm(`¿Aprobar la publicación de ${tag} en npm y Releases?`))) {
+				const approved = await confirm(`¿Aprobar la publicación de ${tag} en npm y Releases?`);
+				// Aprobado en el navegador mientras esperaba la respuesta: ya no queda nada pendiente y se sigue.
+				const stillWaiting = await pending(id);
+				if (stillWaiting.length === 0) {
+					results.push({ name: "aprobación del environment release", status: "ok", detail: "ya aprobada (en el navegador)" });
+				} else if (!approved) {
 					results.push({ name: "aprobación del environment release", status: "fail", detail: "no aprobaste: nada se publicó (relanzá `bun run release` para retomar)" });
 					throw new Error("sin aprobación");
+				} else {
+					await runStep("aprobar environment release", async () => {
+						await gh("api", "-X", "POST", `repos/${REPO}/actions/runs/${id}/pending_deployments`, "-f", "state=approved", "-f", `comment=release ${tag}`, ...stillWaiting.flatMap((env) => ["-F", `environment_ids[]=${env.id}`]));
+					}, results);
 				}
-				await runStep("aprobar environment release", async () => {
-					await gh("api", "-X", "POST", `repos/${REPO}/actions/runs/${id}/pending_deployments`, "-f", "state=approved", "-f", `comment=release ${tag}`, ...waiting.flatMap((env) => ["-F", `environment_ids[]=${env.id}`]));
-				}, results);
 			}
 			await runStep("conclusión del workflow", async () => {
 				let conclusion: string | null | undefined;
@@ -249,11 +244,16 @@ async function main(): Promise<void> {
 				}, results);
 				const opened = pr as unknown as { number: number; url: string };
 				console.log(await gh("pr", "diff", String(opened.number), "--repo", REPO));
-				if (!(await confirm(`¿Mergear los hashes de ${tag}?`))) {
+				const accepted = await confirm(`¿Mergear los hashes de ${tag}?`);
+				const state = (await gh("pr", "view", String(opened.number), "--repo", REPO, "--json", "state", "--jq", ".state")).trim();
+				if (state === "MERGED") {
+					results.push({ name: "merge de hashes", status: "ok", detail: "ya mergeado (en el navegador)" });
+				} else if (!accepted) {
 					results.push({ name: "merge de hashes", status: "fail", detail: `no mergeaste: revisá ${opened.url} y relanzá` });
 					throw new Error("sin merge");
+				} else {
+					await runStep("merge de hashes", async () => void (await gh("pr", "merge", String(opened.number), "--repo", REPO, "--squash", "--delete-branch")), results);
 				}
-				await runStep("merge de hashes", async () => void (await gh("pr", "merge", String(opened.number), "--repo", REPO, "--squash", "--delete-branch")), results);
 			}
 			await runStep("actualizar main", async () => void (await git("pull", "--ff-only", "origin", "main")), results);
 			const head = await git("rev-parse", "HEAD");
