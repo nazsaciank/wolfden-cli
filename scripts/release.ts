@@ -4,6 +4,7 @@ import { arch, platform, tmpdir } from "node:os";
 import { join } from "node:path";
 import { CLI_VERSION } from "../packages/cli/src/version.ts";
 import { expectedAssets, fileName, TARGETS } from "./build-binaries.ts";
+import { OWNER_COMMIT_EMAIL } from "./check-public.ts";
 import { checkPrecondition, confirm, hasCommand, parseFlags, printSummary, runStep, sh, waitFor, type StepResult } from "./lib/checkpoint.ts";
 
 /**
@@ -81,6 +82,14 @@ async function pending(id: number): Promise<{ id: number; name: string }[]> {
 	return (JSON.parse(out) as { environment: { id: number; name: string } }[]).map((entry) => entry.environment);
 }
 
+/** Las dos versiones ya están en npm. Un error de red cuenta como no publicada: el release no se retoma sobre una suposición. */
+async function publishedOnNpm(version: string): Promise<boolean> {
+	for (const name of PACKAGE_NAMES) {
+		if ((await sh(["npm", "view", `${name}@${version}`, "version"]).catch(() => "")) !== version) return false;
+	}
+	return true;
+}
+
 const sha256 = async (path: string) => createHash("sha256").update(await readFile(path)).digest("hex");
 
 async function main(): Promise<void> {
@@ -120,23 +129,35 @@ async function main(): Promise<void> {
 		// 1. tag anotado, idempotente
 		const localTag = await git("rev-parse", "--verify", "--quiet", `refs/tags/${tag}^{commit}`).catch(() => "");
 		const remoteTag = (await git("ls-remote", "origin", `refs/tags/${tag}^{}`).catch(() => "")).split(/\s+/)[0] ?? "";
+		// Un tag en un commit anterior de main sólo se acepta si esa versión ya está publicada: se retoma desde la verificación (por ejemplo,
+		// tras arreglar un script del release). Nunca se mueve un tag ni se vuelve a disparar el workflow.
+		let alreadyReleased = false;
 		for (const [where, existing] of [["local", localTag], ["remoto", remoteTag]] as const) {
-			if (existing && existing !== sha) {
-				results.push({ name: `tag ${tag} ${where}`, status: "fail", detail: `ya existe apuntando a ${existing.slice(0, 7)}, no a ${sha.slice(0, 7)}` });
-				throw new Error("tag en otro commit");
+			if (!existing || existing === sha) continue;
+			const ancestor = await git("merge-base", "--is-ancestor", existing, sha).then(() => true, () => false);
+			if (ancestor && (await publishedOnNpm(version))) {
+				alreadyReleased = true;
+				continue;
 			}
+			results.push({ name: `tag ${tag} ${where}`, status: "fail", detail: `ya existe apuntando a ${existing.slice(0, 7)}, no a ${sha.slice(0, 7)}` });
+			throw new Error("tag en otro commit");
 		}
-		if (localTag) results.push({ name: `tag ${tag}`, status: "warn", detail: "ya existe en este commit: se reutiliza" });
+		if (alreadyReleased) results.push({ name: `tag ${tag}`, status: "warn", detail: "ya publicado desde un commit anterior de main: se retoma en la verificación" });
+		else if (localTag) results.push({ name: `tag ${tag}`, status: "warn", detail: "ya existe en este commit: se reutiliza" });
 		else if (dryRun) skipped(`git tag -a ${tag}`);
 		else await runStep(`tag anotado ${tag}`, async () => void (await git("tag", "-a", tag, "-m", `wolfden ${version}`)), results);
 
 		// 2. push del tag
-		if (remoteTag) results.push({ name: `push ${tag}`, status: "warn", detail: "el tag ya está en origin" });
+		if (alreadyReleased) {
+			// nada: el tag y la publicación ya existen
+		} else if (remoteTag) results.push({ name: `push ${tag}`, status: "warn", detail: "el tag ya está en origin" });
 		else if (dryRun) skipped(`git push origin ${tag}`);
 		else await runStep(`push ${tag}`, async () => void (await git("push", "origin", tag)), results);
 
 		// 3. workflow y aprobación
-		if (dryRun) {
+		if (alreadyReleased) {
+			// el workflow ya terminó y publicó: se pasa a la verificación
+		} else if (dryRun) {
 			skipped(`esperar la corrida de ${WORKFLOW} y pedir aprobación del environment release`);
 		} else {
 			let run: WorkflowRun | undefined;
@@ -257,10 +278,15 @@ async function main(): Promise<void> {
 					results.push({ name: "merge de hashes", status: "fail", detail: `no mergeaste: revisá ${opened.url} y relanzá` });
 					throw new Error("sin merge");
 				} else {
-					await runStep("merge de hashes", async () => void (await gh("pr", "merge", String(opened.number), "--repo", REPO, "--squash", "--delete-branch")), results);
+					// Autor explícito: sin él, GitHub puede firmar el squash con el mail privado de la cuenta.
+				await runStep("merge de hashes", async () => void (await gh("pr", "merge", String(opened.number), "--repo", REPO, "--squash", "--delete-branch", "--author-email", OWNER_COMMIT_EMAIL)), results);
 				}
 			}
-			await runStep("actualizar main", async () => void (await git("pull", "--ff-only", "origin", "main")), results);
+			await runStep("actualizar main", async () => {
+				await git("pull", "--ff-only", "origin", "main");
+				// Sin la rama del PR en las referencias remotas, `check:public --history` vuelve a barrer sólo lo publicado en main.
+				await git("fetch", "--prune", "origin");
+			}, results);
 			const head = await git("rev-parse", "HEAD");
 			console.log(`\nFijá esta línea en los workflows de los consumidores:\n  ${setupUsesLine(head)}`);
 			results.push({ name: "línea para fijar", status: "ok", detail: setupUsesLine(head) });

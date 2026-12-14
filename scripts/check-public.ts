@@ -14,8 +14,14 @@ const PATTERNS: { name: string; regex: RegExp }[] = [
 	{ name: "ruta del repo privado", regex: /wolfden-vault\/(src|scripts|cli|\.plan[n]ing)\// },
 ];
 
-/** Únicos mails que pueden firmar un commit (autor o committer) del repo público. */
-export const ALLOWED_COMMIT_EMAILS = ["nciancaglini@wolfden.com.ar"];
+/** Mail público del dueño: el único con el que se commitea a mano y el autor de los merges hechos en GitHub. */
+export const OWNER_COMMIT_EMAIL = "nciancaglini@wolfden.com.ar";
+
+/**
+ * Únicos mails que pueden firmar un commit (autor o committer) del repo público: el del dueño, el bot de Actions (autor del PR de hashes de
+ * `setup`) y `noreply@github.com` (committer de un merge hecho en GitHub).
+ */
+export const ALLOWED_COMMIT_EMAILS = [OWNER_COMMIT_EMAIL, "41898282+github-actions[bot]@users.noreply.github.com", "noreply@github.com"];
 
 export type Finding = { path: string; line: number; pattern: string };
 
