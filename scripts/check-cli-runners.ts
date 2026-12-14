@@ -46,8 +46,8 @@ export function parseJobs(raw: string): Job[] {
 export const EXIT_MACOS_NO_RUNNER = 10;
 /** Tope total de la espera por un run. */
 export const RUN_TIMEOUT_MS = 45 * 60_000;
-/** Cuánto espera a que GitHub asigne un runner de macOS antes de cancelar y reintentar una vez. */
-export const MACOS_QUEUE_LIMIT_MS = 15 * 60_000;
+/** Cuánto espera a que GitHub asigne un runner de macOS antes de darlo por AVISO. Sin reintento: con la capacidad de arm64 saturada no sirve. */
+export const MACOS_QUEUE_LIMIT_MS = 10 * 60_000;
 const POLL_INTERVAL_MS = 20_000;
 
 export const RUNNERS = ["ubuntu-latest", "windows-latest", "macos-latest"] as const;
@@ -57,22 +57,24 @@ export function runnerOf(job: Pick<Job, "name">): string {
 	return /\(([^)]+)\)/.exec(job.name)?.[1] ?? job.name;
 }
 
-/** El job llegó a ejecutar: tiene fecha de inicio real o salió de la cola. */
+/**
+ * El job llegó a ejecutar: un runner lo tomó y corrió al menos un step (`Set up job`), o está en curso. `startedAt` no sirve: GitHub lo
+ * completa al encolar, y un job que nunca consiguió runner termina `completed`/`cancelled` con fecha de inicio y sin steps.
+ */
 export function jobStarted(job: Job): boolean {
-	if (job.startedAt && !job.startedAt.startsWith("0001-")) return true;
-	return job.status !== undefined && job.status !== "queued" && job.status !== "waiting" && job.status !== "pending" && job.conclusion !== "cancelled";
+	if (Array.isArray(job.steps) && job.steps.length > 0) return true;
+	return job.status === "in_progress";
 }
 
-export type Classification = { results: StepResult[]; exitCode: number; retryMacos: boolean };
+export type Classification = { results: StepResult[]; exitCode: number };
 
 /**
  * Gate de la publicación, cerrado por defecto. Ubuntu y windows: todo lo que no sea `success` es FALLA (incluido seguir en cola o en curso al
- * vencer la espera). macOS que llegó a ejecutar y no terminó en `success` es FALLA. Sólo un macOS que nunca ejecutó tras el reintento es AVISO;
- * antes del reintento pide reintentar. FALLA precede a AVISO. Pura: sin red ni reloj.
+ * vencer la espera). macOS que llegó a ejecutar y no terminó en `success` es FALLA. Sólo un macOS que nunca ejecutó es AVISO. FALLA precede a
+ * AVISO. Pura: sin red ni reloj.
  */
-export function classifyRunners(jobs: Job[], opts: { retried: boolean }): Classification {
+export function classifyRunners(jobs: Job[]): Classification {
 	const results: StepResult[] = [];
-	let retryMacos = false;
 	let warned = false;
 	for (const job of jobs) {
 		const runner = runnerOf(job);
@@ -83,20 +85,15 @@ export function classifyRunners(jobs: Job[], opts: { retried: boolean }): Classi
 			continue;
 		}
 		if (runner.startsWith("macos") && !jobStarted(job)) {
-			if (!opts.retried) {
-				retryMacos = true;
-				results.push({ name, status: "warn", detail: "sin runner todavía: se reintenta una vez" });
-			} else {
-				warned = true;
-				results.push({ name, status: "warn", detail: "AVISO macos-latest: GitHub no asignó runner" });
-			}
+			warned = true;
+			results.push({ name, status: "warn", detail: "AVISO macos-latest: GitHub no asignó runner" });
 			continue;
 		}
 		results.push({ name, status: "fail", detail: state });
 	}
 	const failed = results.some((result) => result.status === "fail");
-	const exitCode = failed ? 1 : warned || retryMacos ? EXIT_MACOS_NO_RUNNER : 0;
-	return { results, exitCode, retryMacos: retryMacos && !failed };
+	const exitCode = failed ? 1 : warned ? EXIT_MACOS_NO_RUNNER : 0;
+	return { results, exitCode };
 }
 
 /** Canario de `cli-runners.yml`: el workflow lo arma en runtime para que no salga en claro en el encabezado del step. */
@@ -209,7 +206,7 @@ async function main(): Promise<void> {
 		if (dryRun) {
 			const target = only ?? RUNNERS.join(", ");
 			results.push({ name: `(dry-run) gh workflow run ${WORKFLOW} --repo ${REPO} --ref main${only ? " -f os=macos" : ""}`, status: "warn", detail: `runners: ${target}; no se ejecuta` });
-			results.push({ name: "(dry-run) esperar jobs, reintentar macOS una vez si no hay runner, gh run view --log (canario)", status: "warn", detail: "no se ejecuta" });
+			results.push({ name: "(dry-run) esperar jobs (macOS sin runner en 10 min: AVISO y se cancela el run), gh run view --log (canario)", status: "warn", detail: "no se ejecuta" });
 			return;
 		}
 
@@ -218,24 +215,11 @@ async function main(): Promise<void> {
 			runId = await dispatch(only, headSha);
 			return `run ${runId}`;
 		}, results);
-		let jobs = await waitForJobs(runId, only);
-		const origin = new Map<number, string>();
-		for (const job of jobs) if (typeof job.databaseId === "number") origin.set(job.databaseId, runId);
+		const jobs = await waitForJobs(runId, only);
+		// Un macOS que sigue en cola no debe quedar esperando runner en GitHub: se cancela el run (los demás jobs ya terminaron).
+		if (jobs.some((job) => job.status !== "completed")) await sh(["gh", "run", "cancel", runId, "--repo", REPO]).catch(() => undefined);
 
-		let classification = classifyRunners(jobs, { retried: false });
-		if (classification.retryMacos) {
-			await runStep("macOS sin runner: cancelar y relanzar una vez", async () => {
-				await sh(["gh", "run", "cancel", runId, "--repo", REPO]).catch(() => undefined);
-				const retryId = await dispatch("macos-latest", headSha);
-				const retryJobs = await waitForJobs(retryId, "macos-latest");
-				await sh(["gh", "run", "cancel", retryId, "--repo", REPO]).catch(() => undefined);
-				const retryMacos = (await readJobs(retryId)).filter((job) => runnerOf(job) === "macos-latest");
-				jobs = [...jobs.filter((job) => runnerOf(job) !== "macos-latest"), ...(retryMacos.length > 0 ? retryMacos : retryJobs)];
-				for (const job of retryMacos) if (typeof job.databaseId === "number") origin.set(job.databaseId, retryId);
-				return `run ${retryId}`;
-			}, results);
-			classification = classifyRunners(jobs, { retried: true });
-		}
+		const classification = classifyRunners(jobs);
 		results.push(...classification.results);
 		exitCode = classification.exitCode;
 
@@ -245,7 +229,7 @@ async function main(): Promise<void> {
 			await runStep("máscaras por stderr en el log", async () => {
 				const checks: StepResult[] = [];
 				for (const job of finished) {
-					const log = await sh(["gh", "run", "view", origin.get(job.databaseId as number) ?? runId, "--repo", REPO, "--job", String(job.databaseId), "--log"]);
+					const log = await sh(["gh", "run", "view", runId, "--repo", REPO, "--job", String(job.databaseId), "--log"]);
 					checks.push(...maskResults(log, [job.name]));
 				}
 				results.push(...checks);

@@ -28,13 +28,14 @@ const job = (runner: string, overrides: Partial<Job> = {}): Job => ({
 	status: "completed",
 	conclusion: "success",
 	startedAt: "2026-12-09T15:01:00Z",
+	steps: [{ name: "Set up job", conclusion: "success" }],
 	...overrides,
 });
 const UBU = "ubuntu-latest";
 const WIN = "windows-latest";
 const MAC = "macos-latest";
-const noRunner = (): Job => job(MAC, { status: "queued", conclusion: null, startedAt: null });
-const exit = (jobs: Job[], retried = true) => classifyRunners(jobs, { retried }).exitCode;
+const noRunner = (): Job => job(MAC, { status: "queued", conclusion: null, startedAt: null, steps: [] });
+const exit = (jobs: Job[]) => classifyRunners(jobs).exitCode;
 
 describe("parseJobs", () => {
 	test("JSON roto, sin jobs o lista vacía tiran: nunca un OK vacío", () => {
@@ -49,8 +50,8 @@ describe("classifyRunners", () => {
 	test("los tres success -> 0", () => {
 		expect(exit([job(UBU), job(WIN), job(MAC)])).toBe(0);
 	});
-	test("ubuntu failure + macOS sin runner tras reintento -> 1 y el resumen muestra ambas", () => {
-		const out = classifyRunners([job(UBU, { conclusion: "failure" }), job(WIN), noRunner()], { retried: true });
+	test("ubuntu failure + macOS sin runner -> 1 y el resumen muestra ambas", () => {
+		const out = classifyRunners([job(UBU, { conclusion: "failure" }), job(WIN), noRunner()]);
 		expect(out.exitCode).toBe(1);
 		expect(out.results.map((r) => r.status)).toEqual(["fail", "ok", "warn"]);
 	});
@@ -61,29 +62,28 @@ describe("classifyRunners", () => {
 		expect(exit([job(UBU, { status: "in_progress", conclusion: null }), job(WIN), job(MAC)])).toBe(1);
 	});
 	test("ubuntu queued al vencer la espera -> 1", () => {
-		expect(exit([job(UBU, { status: "queued", conclusion: null, startedAt: null }), job(WIN), job(MAC)])).toBe(1);
+		expect(exit([job(UBU, { status: "queued", conclusion: null, startedAt: null, steps: [] }), job(WIN), job(MAC)])).toBe(1);
 	});
 	test("macOS que ejecutó y terminó con failure o timed_out -> 1", () => {
 		for (const conclusion of ["failure", "timed_out", "cancelled"]) expect(exit([job(UBU), job(WIN), job(MAC, { conclusion })])).toBe(1);
 	});
-	test("macOS en curso al vencer la espera -> 1", () => {
+	test("macOS en curso al vencer la espera -> 1, con o sin steps todavía", () => {
 		expect(exit([job(UBU), job(WIN), job(MAC, { status: "in_progress", conclusion: null })])).toBe(1);
+		expect(exit([job(UBU), job(WIN), job(MAC, { status: "in_progress", conclusion: null, steps: [] })])).toBe(1);
 	});
-	test("macOS queued tras el reintento con ubuntu y windows success -> 10", () => {
+	test("macOS queued con ubuntu y windows success -> 10", () => {
 		expect(exit([job(UBU), job(WIN), noRunner()])).toBe(EXIT_MACOS_NO_RUNNER);
 		expect(EXIT_MACOS_NO_RUNNER).toBe(10);
 	});
-	test("macOS cancelado sin haber ejecutado tras el reintento -> 10", () => {
-		expect(exit([job(UBU), job(WIN), job(MAC, { status: "completed", conclusion: "cancelled", startedAt: null })])).toBe(10);
+	test("macOS cancelado sin haber ejecutado -> 10", () => {
+		expect(exit([job(UBU), job(WIN), job(MAC, { status: "completed", conclusion: "cancelled", startedAt: null, steps: [] })])).toBe(10);
 	});
-	test("macOS queued sin reintento todavía pide reintento y no es resultado final", () => {
-		const out = classifyRunners([job(UBU), job(WIN), noRunner()], { retried: false });
-		expect(out.retryMacos).toBe(true);
+	test("macOS que GitHub canceló sin runner (fecha de inicio puesta, sin steps) -> 10", () => {
+		// Forma real del job: "The job was not acquired by Runner of type hosted even after multiple attempts".
+		const notAcquired = job(MAC, { status: "completed", conclusion: "cancelled", startedAt: "2026-12-14T22:27:47Z", steps: [] });
+		expect(exit([job(UBU), job(WIN), notAcquired])).toBe(10);
 	});
-	test("con una FALLA no se pide reintento", () => {
-		expect(classifyRunners([job(UBU, { conclusion: "failure" }), job(WIN), noRunner()], { retried: false }).retryMacos).toBe(false);
-	});
-	test("--only macos-latest: sin runner tras reintento -> 10; ejecutó y falló -> 1; success -> 0", () => {
+	test("--only macos-latest: sin runner -> 10; ejecutó y falló -> 1; success -> 0", () => {
 		expect(exit([noRunner()])).toBe(10);
 		expect(exit([job(MAC, { conclusion: "failure" })])).toBe(1);
 		expect(exit([job(MAC)])).toBe(0);
