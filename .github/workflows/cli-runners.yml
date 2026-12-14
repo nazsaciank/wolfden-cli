@@ -23,12 +23,12 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
-      # actions/checkout v4.2.2. Sin el token en .git/config mientras corren los scripts de las dependencias.
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      # actions/checkout v7.0.1. Sin el token en .git/config mientras corren los scripts de las dependencias.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      # oven-sh/setup-bun v2.0.2. Misma versión con la que `build:binaries` compila los binarios.
-      - uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76
+      # oven-sh/setup-bun v2.2.0. Misma versión con la que `build:binaries` compila los binarios.
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version: "1.2.22"
       - run: bun install --frozen-lockfile
