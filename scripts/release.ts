@@ -194,8 +194,13 @@ async function main(): Promise<void> {
 		} else {
 			for (const name of PACKAGE_NAMES) {
 				await runStep(`npm ${name}@${version} con atestación`, async () => {
-					const published = await sh(["npm", "view", `${name}@${version}`, "version"]);
-					if (published !== version) throw new Error(`npm devolvió '${published}'`);
+					// Recién publicada, la versión tarda en verse en el registro (E404 por la caché de npm): se reintenta unos minutos.
+					let published = "";
+					await waitFor(async () => {
+						published = await sh(["npm", "view", `${name}@${version}`, "version"]).catch(() => "");
+						return published === version;
+					}, { timeoutMs: 5 * 60_000, intervalMs: 15_000 });
+					if (published !== version) throw new Error(`npm no muestra ${version} después de 5 minutos (devolvió '${published || "E404"}')`);
 					const attestations = await sh(["npm", "view", `${name}@${version}`, "dist.attestations", "--json"]).catch(() => "");
 					if (!attestations || attestations === "undefined") throw new Error("sin dist.attestations");
 				}, results);
