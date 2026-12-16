@@ -4,7 +4,8 @@ import { checkPrecondition, hasCommand, parseFlags, printSummary, runStep, sh, w
  * Checkpoint de runners en un comando: `bun run cli:check-runners`. Dispara el workflow `cli-runners.yml` (sólo `workflow_dispatch`),
  * espera y resume OK/FALLA por runner. Con `--dry-run` sólo hace lecturas y muestra los comandos de escritura sin ejecutarlos.
  * Prueba lo que está en `origin/main`, así que exige que el HEAD local ya esté pusheado; y sigue sólo el run que disparó.
- * También verifica en el log del run que una máscara registrada por stderr (como hace el CLI, C-CR-01) tapa un canario en todos los runners.
+ * También verifica en el log del run que una máscara registrada por stderr (como hace el CLI en `core/actions-mask.ts`) tapa un canario en todos los
+ * runners.
  */
 
 const REPO = "nazsaciank/wolfden-cli";
@@ -112,7 +113,7 @@ export function maskResults(log: string, jobNames: string[], canary: string = MA
 		const name = `máscara por stderr ${job}`;
 		if (own.length === 0) return { name, status: "fail", detail: "el log no tiene líneas de este runner" };
 		if (own.some((line) => line.includes(canary))) {
-			return { name, status: "fail", detail: "el canario sale en claro: el runner no toma ::add-mask:: desde stderr (revisar C-CR-01)" };
+			return { name, status: "fail", detail: "el canario sale en claro: el runner no toma ::add-mask:: desde stderr (revisar core/actions-mask.ts del CLI)" };
 		}
 		const missing = MASK_MARKERS.filter((marker) => !own.some((line) => line.includes(`${marker}: ***`)));
 		if (missing.length > 0) return { name, status: "fail", detail: `no aparece *** en ${missing.join(", ")} (¿corrió el step del canario?)` };

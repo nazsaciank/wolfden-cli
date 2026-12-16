@@ -120,7 +120,7 @@ describe("maskResults", () => {
 		const leaked = [...header(UBUNTU), `${UBUNTU}\tMáscara por stderr (canario)\t2026-12-09T15:01:02.0Z canary-same-step: ${MASK_CANARY}`, `${UBUNTU}\tCanario en un step posterior\tx canary-later-step: ***`];
 		const [result] = maskResults(leaked.join("\r\n"), [UBUNTU]);
 		expect(result.status).toBe("fail");
-		expect(result.detail).toContain("C-CR-01");
+		expect(result.detail).toContain("core/actions-mask.ts");
 	});
 
 	test("sin *** donde se imprimió, o sin líneas del runner, es FALLA", () => {

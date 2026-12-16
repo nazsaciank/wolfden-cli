@@ -65,6 +65,7 @@ Una sola versión para `core`, `cli` y los binarios (todos salen del mismo tag `
 - `bun run smoke:pack` empaqueta los paquetes y verifica que se instalan y corren desde el tarball.
 - `bun run typecheck` cubre los paquetes (build) **y** los tests y scripts (`tsconfig.check.json`, con los tipos oficiales de Bun).
 - `bun run check:public --history` barre árbol, historia y mensajes de commit buscando referencias internas y exige que existan los documentos públicos. Tiene que dar 0 antes de cada commit.
+- Lo que la historia ya publicada tiene y no se puede reescribir se acepta uno por uno en `scripts/check-public-history.json` (commit completo, ruta y patrón). Nunca se suma una entrada para un commit nuevo: se corrige el commit antes de pushear.
 
 ## Commits y releases
 
