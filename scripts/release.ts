@@ -64,8 +64,30 @@ export function diffAssets(actual: string[], expected: string[]): { missing: str
 
 export const setupUsesLine = (sha: string) => `uses: ${REPO}/setup@${sha}`;
 
+/** Mail de una identidad de `git var` (`Nombre <mail> fecha zona`). */
+export function identEmail(ident: string): string {
+	return /<([^>]*)>/.exec(ident)?.[1] ?? "";
+}
+
+/**
+ * Identidades efectivas de git (respetan `GIT_*`, la config local y la global). La del committer firma el tag anotado y el merge de hashes:
+ * cualquier mail que no sea el público queda para siempre en un tag referenciado por el Release y la provenance.
+ */
+export function gitIdentityProblems(idents: Record<string, string>): string[] {
+	return Object.entries(idents).flatMap(([kind, ident]) => {
+		const email = identEmail(ident);
+		return email === OWNER_COMMIT_EMAIL ? [] : [`${kind} usa '${email || "sin mail"}', se esperaba ${OWNER_COMMIT_EMAIL}`];
+	});
+}
+
 const gh = (...args: string[]) => sh(["gh", ...args]);
 const git = (...args: string[]) => sh(["git", ...args]);
+
+async function assertPublicIdentity(): Promise<string> {
+	const problems = gitIdentityProblems({ GIT_AUTHOR_IDENT: await git("var", "GIT_AUTHOR_IDENT"), GIT_COMMITTER_IDENT: await git("var", "GIT_COMMITTER_IDENT") });
+	if (problems.length > 0) throw new Error(`${problems.join("; ")} (corré \`git config user.email ${OWNER_COMMIT_EMAIL}\` en este repo y revisá las variables GIT_*)`);
+	return OWNER_COMMIT_EMAIL;
+}
 
 async function listRuns(): Promise<WorkflowRun[]> {
 	const out = await gh("run", "list", "--repo", REPO, "--workflow", WORKFLOW, "--limit", "20", "--json", "databaseId,headSha,headBranch,event,status,conclusion");
@@ -115,6 +137,8 @@ async function main(): Promise<void> {
 		await checkPrecondition("árbol limpio", async () => {
 			if (await git("status", "--porcelain")) throw new Error("hay cambios sin commitear");
 		}, ctx);
+		// Antes de crear o pushear nada: el tag anotado se firma con la identidad del committer.
+		await checkPrecondition("identidad pública de git", assertPublicIdentity, ctx);
 		await checkPrecondition("main igual a origin/main", async () => {
 			await git("fetch", "origin");
 			const [local, remote] = [await git("rev-parse", "main"), await git("rev-parse", "origin/main")];
@@ -281,8 +305,7 @@ async function main(): Promise<void> {
 					// Merge local con la identidad del repo, nunca en GitHub: un merge hecho allá puede firmarse con el mail privado de la cuenta, y
 					// `--author-email` exige un mail verificado en GitHub. GitHub marca el PR como mergeado al ver su commit en main.
 					await runStep("merge de hashes", async () => {
-						const email = await git("config", "user.email");
-						if (email !== OWNER_COMMIT_EMAIL) throw new Error(`git config user.email es '${email}', se esperaba ${OWNER_COMMIT_EMAIL}`);
+						await assertPublicIdentity();
 						await git("fetch", "origin", branch);
 						await git("merge", "--no-ff", "-m", `setup: hashes de ${tag}`, `origin/${branch}`);
 						await git("push", "origin", "main");

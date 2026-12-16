@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { diffAssets, hostAsset, parseSha256Sums, pickReleaseRun, setupUsesLine, tagName } from "./release.ts";
+import { OWNER_COMMIT_EMAIL } from "./check-public.ts";
+import { diffAssets, gitIdentityProblems, hostAsset, identEmail, parseSha256Sums, pickReleaseRun, setupUsesLine, tagName } from "./release.ts";
 
 const hash = "a".repeat(64);
 
@@ -44,4 +45,19 @@ describe("hostAsset", () => {
 describe("diffAssets / setupUsesLine", () => {
 	test("detecta faltantes y sobrantes", () => expect(diffAssets(["a", "x"], ["a", "b"])).toEqual({ missing: ["b"], extra: ["x"] }));
 	test("línea de la action", () => expect(setupUsesLine("deadbeef")).toBe("uses: nazsaciank/wolfden-cli/setup@deadbeef"));
+});
+
+describe("gitIdentityProblems", () => {
+	const ident = (email: string) => `Alguien <${email}> 1797450796 -0300`;
+	test("extrae el mail de una identidad de git var", () => {
+		expect(identEmail(ident("a@example.com"))).toBe("a@example.com");
+		expect(identEmail("sin mail")).toBe("");
+	});
+	test("acepta sólo el mail público en autor y committer", () => {
+		expect(gitIdentityProblems({ GIT_AUTHOR_IDENT: ident(OWNER_COMMIT_EMAIL), GIT_COMMITTER_IDENT: ident(OWNER_COMMIT_EMAIL) })).toEqual([]);
+		const problems = gitIdentityProblems({ GIT_AUTHOR_IDENT: ident(OWNER_COMMIT_EMAIL), GIT_COMMITTER_IDENT: ident("otro@example.com") });
+		expect(problems).toHaveLength(1);
+		expect(problems[0]).toContain("GIT_COMMITTER_IDENT");
+		expect(gitIdentityProblems({ GIT_AUTHOR_IDENT: "Alguien <> 1 +0000" })).toHaveLength(1);
+	});
 });

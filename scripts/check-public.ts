@@ -71,6 +71,17 @@ export function findIdentityProblems(authorEmail: string, committerEmail: string
 	return findings;
 }
 
+export type TagInfo = { type: string; name: string; taggerEmail: string; message: string };
+
+/** Un tag anotado guarda tagger y mensaje propios, que el barrido de commits no ve. Un tag liviano no tiene ninguno de los dos. */
+export function findTagProblems(tag: TagInfo): Finding[] {
+	const findings = findInternalPathReferences(`tag ${tag.name}`);
+	if (tag.type !== "tag") return findings;
+	if (!ALLOWED_COMMIT_EMAILS.includes(tag.taggerEmail)) findings.push({ path: `tag ${tag.name}`, line: 0, pattern: "mail de tagger no público" });
+	findings.push(...findInternalReferences(tag.message, `tag ${tag.name} (mensaje)`));
+	return findings;
+}
+
 /** Devuelve cada línea de `text` que matchea una referencia interna o un mail privado */
 export function findInternalReferences(text: string, path: string): Finding[] {
 	const findings: Finding[] = [];
@@ -151,6 +162,11 @@ function scanHistory(): Finding[] {
 			const content = Bun.spawnSync(["git", "show", `${commit}:${path}`], { stdout: "pipe", stderr: "pipe", maxBuffer: 50_000_000 }).stdout.toString();
 			findings.push(...inCommit(findInternalReferences(content, path)));
 		}
+	}
+	for (const line of git(["for-each-ref", "refs/tags", "--format=%(objecttype)%00%(refname:short)%00%(taggeremail:trim)%00%(objectname)"]).split("\n").filter(Boolean)) {
+		const [type = "", name = "", taggerEmail = "", object = ""] = line.split("\0");
+		const message = type === "tag" ? git(["for-each-ref", `refs/tags/${name}`, "--format=%(contents)"]) : "";
+		findings.push(...findTagProblems({ type, name: name || object, taggerEmail, message }));
 	}
 	return findings;
 }

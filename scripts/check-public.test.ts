@@ -10,6 +10,7 @@ import {
 	findIdentityProblems,
 	findInternalPathReferences,
 	findInternalReferences,
+	findTagProblems,
 	hasPrivateEmail,
 	parseHistoryAllowlist,
 	type Finding,
@@ -104,6 +105,20 @@ describe("check-public", () => {
 
 	test("el código fuente del barrido no se auto-marca", async () => {
 		expect(findInternalReferences(await Bun.file(new URL("./check-public.ts", import.meta.url)).text(), "check-public.ts")).toEqual([]);
+	});
+});
+
+describe("tags", () => {
+	const tag = { type: "tag", name: "v1.1.0", taggerEmail: OWNER_COMMIT_EMAIL, message: "wolfden 1.1.0\n" };
+	test("un tag anotado limpio y con el mail público pasa", () => expect(findTagProblems(tag)).toEqual([]));
+	test("marca el tagger con un mail no público", () => {
+		expect(findTagProblems({ ...tag, taggerEmail: "alguien@example.com" })).toEqual([{ path: "tag v1.1.0", line: 0, pattern: "mail de tagger no público" }]);
+	});
+	test("barre el mensaje del tag", () => {
+		expect(findTagProblems({ ...tag, message: `wolfden 1.1.0\n${decision}` })).toEqual([{ path: "tag v1.1.0 (mensaje)", line: 2, pattern: "id de decisión" }]);
+	});
+	test("un tag liviano no tiene tagger ni mensaje que barrer", () => {
+		expect(findTagProblems({ type: "commit", name: "v1.1.0", taggerEmail: "", message: "" })).toEqual([]);
 	});
 });
 
