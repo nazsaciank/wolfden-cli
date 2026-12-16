@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { OWNER_COMMIT_EMAIL } from "./check-public.ts";
-import { diffAssets, gitIdentityProblems, hostAsset, identEmail, parseSha256Sums, pickReleaseRun, setupUsesLine, tagName } from "./release.ts";
+import { diffAssets, gitIdentityProblems, hostAsset, identEmail, integrityHex, npmProvenanceProblems, npmPurl, parseSha256Sums, pickReleaseRun, setupUsesLine, tagName } from "./release.ts";
 
 const hash = "a".repeat(64);
 
@@ -59,5 +59,60 @@ describe("gitIdentityProblems", () => {
 		expect(problems).toHaveLength(1);
 		expect(problems[0]).toContain("GIT_COMMITTER_IDENT");
 		expect(gitIdentityProblems({ GIT_AUTHOR_IDENT: "Alguien <> 1 +0000" })).toHaveLength(1);
+	});
+});
+
+describe("npmProvenanceProblems", () => {
+	const name = "@wolfden-vault/core";
+	const version = "1.1.0";
+	const commit = "d".repeat(40);
+	const digest = "ab".repeat(64);
+	const integrity = `sha512-${Buffer.from(digest, "hex").toString("base64")}`;
+	const statement = (patch: { repository?: string; path?: string; ref?: string; gitCommit?: string; digest?: string; builder?: string; subject?: string } = {}) => ({
+		_type: "https://in-toto.io/Statement/v1",
+		subject: [{ name: patch.subject ?? npmPurl(name, version), digest: { sha512: patch.digest ?? digest } }],
+		predicateType: "https://slsa.dev/provenance/v1",
+		predicate: {
+			buildDefinition: {
+				buildType: "https://slsa-framework.github.io/github-actions-buildtypes/workflow/v1",
+				externalParameters: { workflow: { ref: patch.ref ?? "refs/tags/v1.1.0", repository: patch.repository ?? "https://github.com/nazsaciank/wolfden-cli", path: patch.path ?? ".github/workflows/release.yml" } },
+				resolvedDependencies: [{ uri: "git+https://github.com/nazsaciank/wolfden-cli@refs/tags/v1.1.0", digest: { gitCommit: patch.gitCommit ?? commit } }],
+			},
+			runDetails: { builder: { id: patch.builder ?? "https://github.com/actions/runner/github-hosted" } },
+		},
+	});
+	/** Mismo formato que devuelve `dist.attestations.url`: la atestación de publicación de npm y la provenance SLSA en un sobre DSSE. */
+	const fixture = (body: unknown) => ({
+		attestations: [
+			{ predicateType: "https://github.com/npm/attestation/tree/main/specs/publish/v0.1", bundle: { dsseEnvelope: { payload: "e30=", payloadType: "application/vnd.in-toto+json" } } },
+			{ predicateType: "https://slsa.dev/provenance/v1", bundle: { dsseEnvelope: { payload: Buffer.from(JSON.stringify(body)).toString("base64"), payloadType: "application/vnd.in-toto+json" } } },
+		],
+	});
+	const problems = (body: unknown) => npmProvenanceProblems(fixture(body), { name, version, integrity, commit });
+
+	test("purl e integrity", () => {
+		expect(npmPurl("@wolfden-vault/cli", "1.2.3")).toBe("pkg:npm/%40wolfden-vault/cli@1.2.3");
+		expect(integrityHex(integrity)).toBe(digest);
+		expect(integrityHex("sha1-abc")).toBe("");
+	});
+	test("acepta la provenance de este repo, release.yml, el tag y su commit", () => expect(problems(statement())).toEqual([]));
+	test("rechaza otro repo, otro workflow, otro ref, otro commit u otro runner", () => {
+		for (const patch of [
+			{ repository: "https://github.com/alguien/wolfden-cli" },
+			{ path: ".github/workflows/otro.yml" },
+			{ ref: "refs/heads/main" },
+			{ ref: "refs/tags/v1.0.0" },
+			{ gitCommit: "e".repeat(40) },
+			{ builder: "https://example.com/self-hosted" },
+		]) expect(problems(statement(patch))).toHaveLength(1);
+	});
+	test("rechaza un subject que no es el tarball del registro", () => {
+		expect(problems(statement({ digest: "cd".repeat(64) }))).toHaveLength(1);
+		expect(problems(statement({ subject: npmPurl("@wolfden-vault/cli", version) }))).toHaveLength(1);
+	});
+	test("sin provenance SLSA o con payload roto falla", () => {
+		expect(npmProvenanceProblems({ attestations: [] }, { name, version, integrity, commit })).toEqual(["no hay provenance SLSA v1"]);
+		expect(npmProvenanceProblems({}, { name, version, integrity, commit })).toEqual(["el registro no devolvió atestaciones"]);
+		expect(npmProvenanceProblems({ attestations: [{ predicateType: "https://slsa.dev/provenance/v1", bundle: { dsseEnvelope: { payload: Buffer.from("no json").toString("base64") } } }] }, { name, version, integrity, commit })).toEqual(["el payload DSSE no es JSON"]);
 	});
 });

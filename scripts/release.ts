@@ -64,6 +64,71 @@ export function diffAssets(actual: string[], expected: string[]): { missing: str
 
 export const setupUsesLine = (sha: string) => `uses: ${REPO}/setup@${sha}`;
 
+export const SLSA_PROVENANCE_V1 = "https://slsa.dev/provenance/v1";
+export const GITHUB_HOSTED_BUILDER = "https://github.com/actions/runner/github-hosted";
+
+export interface NpmProvenanceExpectation {
+	name: string;
+	version: string;
+	/** `dist.integrity` del registro (`sha512-<base64>`). */
+	integrity: string;
+	/** Commit al que apunta el tag. */
+	commit: string;
+}
+
+/** purl de npm que usa la provenance: el `@` del scope va escapado (`pkg:npm/%40scope/name@1.2.3`). */
+export const npmPurl = (name: string, version: string) => `pkg:npm/${name.replace(/^@/, "%40")}@${version}`;
+
+/** `sha512-<base64>` -> hex, como lo guarda el subject de la provenance. Cualquier otro algoritmo devuelve "". */
+export function integrityHex(integrity: string): string {
+	const match = /^sha512-([A-Za-z0-9+/=]+)$/.exec(integrity.trim());
+	return match ? Buffer.from(match[1], "base64").toString("hex") : "";
+}
+
+type Json = Record<string, unknown>;
+const field = (value: unknown, ...path: string[]): unknown => path.reduce<unknown>((current, key) => (current && typeof current === "object" ? (current as Json)[key] : undefined), value);
+
+/**
+ * Problemas de la provenance SLSA de un paquete publicado (el JSON de `dist.attestations.url`): tiene que salir de este repo, de
+ * `release.yml`, del tag de la versión y de su commit, en un runner de GitHub, y su subject tiene que ser el tarball que sirve el registro.
+ * Lee el contenido del sobre DSSE; la firma la valida npm al aceptar la publicación por OIDC. Puro: sin red.
+ */
+export function npmProvenanceProblems(bundle: unknown, expected: NpmProvenanceExpectation): string[] {
+	const attestations = field(bundle, "attestations");
+	if (!Array.isArray(attestations)) return ["el registro no devolvió atestaciones"];
+	const provenance = attestations.find((entry) => field(entry, "predicateType") === SLSA_PROVENANCE_V1);
+	if (!provenance) return ["no hay provenance SLSA v1"];
+	const payload = field(provenance, "bundle", "dsseEnvelope", "payload");
+	if (typeof payload !== "string") return ["la provenance no tiene payload DSSE"];
+	let statement: unknown;
+	try {
+		statement = JSON.parse(Buffer.from(payload, "base64").toString("utf8"));
+	} catch {
+		return ["el payload DSSE no es JSON"];
+	}
+	const problems: string[] = [];
+	const check = (what: string, actual: unknown, wanted: string) => {
+		if (actual !== wanted) problems.push(`${what} es '${String(actual)}', se esperaba '${wanted}'`);
+	};
+	check("predicateType", field(statement, "predicateType"), SLSA_PROVENANCE_V1);
+	const wantedDigest = integrityHex(expected.integrity);
+	if (!wantedDigest) problems.push(`dist.integrity '${expected.integrity}' no es sha512`);
+	const subjects = field(statement, "subject");
+	const purl = npmPurl(expected.name, expected.version);
+	const subject = Array.isArray(subjects) ? subjects.find((entry) => field(entry, "name") === purl) : undefined;
+	if (!subject) problems.push(`el subject no es ${purl}`);
+	else check("digest del subject", field(subject, "digest", "sha512"), wantedDigest);
+	const workflow = field(statement, "predicate", "buildDefinition", "externalParameters", "workflow");
+	check("repositorio", field(workflow, "repository"), `https://github.com/${REPO}`);
+	check("workflow", field(workflow, "path"), `.github/workflows/${WORKFLOW}`);
+	check("ref", field(workflow, "ref"), `refs/tags/${tagName(expected.version)}`);
+	const dependencies = field(statement, "predicate", "buildDefinition", "resolvedDependencies");
+	const source = Array.isArray(dependencies) ? dependencies.find((entry) => typeof field(entry, "digest", "gitCommit") === "string") : undefined;
+	check("commit", field(source, "digest", "gitCommit"), expected.commit);
+	check("builder", field(statement, "predicate", "runDetails", "builder", "id"), GITHUB_HOSTED_BUILDER);
+	return problems;
+}
+
 /** Mail de una identidad de `git var` (`Nombre <mail> fecha zona`). */
 export function identEmail(ident: string): string {
 	return /<([^>]*)>/.exec(ident)?.[1] ?? "";
@@ -235,10 +300,10 @@ async function main(): Promise<void> {
 
 		// 5. verificación post-publicación
 		if (dryRun) {
-			skipped(`verificar npm (${PACKAGE_NAMES.join(", ")}@${version} con atestación), assets, sha256 y gh attestation verify --signer-workflow`);
+			skipped(`verificar npm (${PACKAGE_NAMES.join(", ")}@${version} con provenance de ${REPO}, ${WORKFLOW} y ${tag}), assets, sha256 y gh attestation verify --signer-workflow`);
 		} else {
 			for (const name of PACKAGE_NAMES) {
-				await runStep(`npm ${name}@${version} con atestación`, async () => {
+				await runStep(`npm ${name}@${version} con provenance de este repo`, async () => {
 					// Recién publicada, la versión tarda en verse en el registro (E404 por la caché de npm): se reintenta unos minutos.
 					let published = "";
 					await waitFor(async () => {
@@ -246,8 +311,15 @@ async function main(): Promise<void> {
 						return published === version;
 					}, { timeoutMs: 5 * 60_000, intervalMs: 15_000 });
 					if (published !== version) throw new Error(`npm no muestra ${version} después de 5 minutos (devolvió '${published || "E404"}')`);
-					const attestations = await sh(["npm", "view", `${name}@${version}`, "dist.attestations", "--json"]).catch(() => "");
-					if (!attestations || attestations === "undefined") throw new Error("sin dist.attestations");
+					const dist = JSON.parse(await sh(["npm", "view", `${name}@${version}`, "dist", "--json"])) as { integrity?: string; attestations?: { url?: string } };
+					const url = dist.attestations?.url ?? "";
+					if (!url.startsWith("https://registry.npmjs.org/")) throw new Error(`sin dist.attestations.url del registro (devolvió '${url || "nada"}')`);
+					const response = await fetch(url);
+					if (!response.ok) throw new Error(`GET de la provenance devolvió ${response.status}`);
+					const commit = await git("rev-parse", `refs/tags/${tag}^{commit}`);
+					const problems = npmProvenanceProblems(await response.json(), { name, version, integrity: dist.integrity ?? "", commit });
+					if (problems.length > 0) throw new Error(`provenance: ${problems.join("; ")}`);
+					return `provenance de ${REPO}, ${WORKFLOW} y ${tag} (${commit.slice(0, 7)})`;
 				}, results);
 			}
 			await runStep("assets del Release", async () => {
