@@ -1,1 +1,9 @@
-{}
+{
+	"1.1.0": {
+		"wolfden-darwin-arm64": "54bb78efd97a4f16e13e8f49d3b4aa8fa35f72b1f2b5b34425d9fa8303cccb10",
+		"wolfden-darwin-x64": "bb4c79b495c82adf558981b519d743ef648976510a7adfdd5d7ee39ed15bc870",
+		"wolfden-linux-arm64": "75ed6cb357ffe8fb3ef8ff8ad7fe589bc6ea3784c90d5507ac6e25885fbf8192",
+		"wolfden-linux-x64": "ae5de528b533a4588db53dcfbe02b0338847182ee2e64fa2c5d3aecfbc29fd14",
+		"wolfden-windows-x64.exe": "9e4bf2c6ec5561032cedba144de5aac88de3cc75e488b4bf00f4b46ebc60658d"
+	}
+}
