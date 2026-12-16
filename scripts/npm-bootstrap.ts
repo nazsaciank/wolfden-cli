@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { checkPrecondition, hasCommand, parseFlags, printSummary, runStep, sh, type StepResult } from "./lib/checkpoint";
+import { checkPrecondition, hasCommand, parseFlags, printSummary, recordUnexpectedError, runStep, sh, type StepResult } from "./lib/checkpoint";
 
 /**
  * Primera publicación en npm en un comando: `bun run npm:bootstrap`. Un paquete con scope no admite trusted publishing hasta que existe, así que
@@ -171,8 +171,8 @@ async function main(): Promise<void> {
 				}, results);
 			}
 		}
-	} catch {
-		// el resumen ya tiene el paso que falló
+	} catch (error) {
+		recordUnexpectedError(results, error);
 	} finally {
 		printSummary(results);
 	}

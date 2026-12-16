@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { deploymentPolicyPayload, environmentMatches, environmentPayload, planSteps, rulesetMatches, rulesetPayload, type RepoState } from "./github-setup";
+import { summaryExitCode, type StepResult } from "./lib/checkpoint";
+import { approveRepoCreation, deploymentPolicyPayload, environmentMatches, environmentPayload, planSteps, rulesetMatches, rulesetPayload, type RepoState } from "./github-setup";
 
 const OWNER_ID = 4242;
 
@@ -75,5 +76,20 @@ describe("matchers", () => {
 	test("environmentMatches", () => {
 		expect(environmentMatches(null, OWNER_ID)).toBe(false);
 		expect(environmentMatches(configured().environment, OWNER_ID)).toBe(true);
+	});
+});
+
+describe("approveRepoCreation", () => {
+	test("una negativa (o sin terminal) es FALLA y frena", async () => {
+		const results: StepResult[] = [{ name: "plan", status: "ok" }];
+		await expect(approveRepoCreation(false, async () => false, results)).rejects.toThrow();
+		expect(results.at(-1)?.status).toBe("fail");
+		expect(summaryExitCode(results)).toBe(1);
+	});
+	test("un sí o --yes siguen sin registrar nada", async () => {
+		const results: StepResult[] = [];
+		await approveRepoCreation(false, async () => true, results);
+		await approveRepoCreation(true, async () => false, results);
+		expect(results).toEqual([]);
 	});
 });

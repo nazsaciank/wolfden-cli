@@ -43,6 +43,14 @@ export async function runStep(name: string, fn: () => Promise<string | void>, re
 	}
 }
 
+/**
+ * Para el `catch` final de un script: si el error no dejó una FALLA en el resumen, la registra. Sin esto un error tragado termina en OK y con
+ * salida 0.
+ */
+export function recordUnexpectedError(results: StepResult[], error: unknown): void {
+	if (!results.some((result) => result.status === "fail")) results.push({ name: "error inesperado", status: "fail", detail: message(error) });
+}
+
 const LABEL: Record<StepStatus, string> = { ok: "OK    ", warn: "AVISO ", fail: "FALLA " };
 
 export function summaryExitCode(results: StepResult[]): number {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { checkPrecondition, isYes, parseFlags, summaryExitCode, waitFor, type StepResult } from "./checkpoint";
+import { checkPrecondition, isYes, parseFlags, recordUnexpectedError, summaryExitCode, waitFor, type StepResult } from "./checkpoint";
 
 describe("parseFlags", () => {
 	test("lee dry-run y yes", () => {
@@ -49,5 +49,19 @@ describe("isYes", () => {
 	});
 	test("Enter, no y cualquier otra cosa es no", () => {
 		for (const answer of ["", "n", "no", "N", "sii", "ok", "1"]) expect(isYes(answer)).toBe(false);
+	});
+});
+
+describe("recordUnexpectedError", () => {
+	test("un error tragado sin FALLA registrada termina en FALLA", () => {
+		const results: StepResult[] = [{ name: "plan", status: "ok" }];
+		recordUnexpectedError(results, new Error("se rompió"));
+		expect(results.at(-1)).toEqual({ name: "error inesperado", status: "fail", detail: "se rompió" });
+		expect(summaryExitCode(results)).toBe(1);
+	});
+	test("no duplica una FALLA ya registrada", () => {
+		const results: StepResult[] = [{ name: "paso", status: "fail", detail: "x" }];
+		recordUnexpectedError(results, new Error("x"));
+		expect(results).toHaveLength(1);
 	});
 });

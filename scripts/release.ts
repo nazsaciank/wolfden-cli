@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { CLI_VERSION } from "../packages/cli/src/version.ts";
 import { expectedAssets, fileName, TARGETS } from "./build-binaries.ts";
 import { OWNER_COMMIT_EMAIL } from "./check-public.ts";
-import { checkPrecondition, confirm, hasCommand, parseFlags, printSummary, runStep, sh, waitFor, type StepResult } from "./lib/checkpoint.ts";
+import { checkPrecondition, confirm, hasCommand, parseFlags, printSummary, recordUnexpectedError, runStep, sh, waitFor, type StepResult } from "./lib/checkpoint.ts";
 
 /**
  * Release por tag en un comando: `bun run release`. Verifica precondiciones, crea y pushea el tag anotado `v<ver>`, espera el workflow, pide
@@ -324,7 +324,7 @@ async function main(): Promise<void> {
 			results.push({ name: "línea para fijar", status: "ok", detail: setupUsesLine(head) });
 		}
 	} catch (error) {
-		if (!results.some((result) => result.status === "fail")) results.push({ name: "error inesperado", status: "fail", detail: error instanceof Error ? error.message : String(error) });
+		recordUnexpectedError(results, error);
 	} finally {
 		printSummary(results);
 	}

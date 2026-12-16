@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { checkPrecondition, confirm, hasCommand, parseFlags, printSummary, runStep, sh, type StepResult } from "./lib/checkpoint";
+import { checkPrecondition, confirm, hasCommand, parseFlags, printSummary, recordUnexpectedError, runStep, sh, type StepResult } from "./lib/checkpoint";
 
 /**
  * Alta y configuración del repo público en un comando: `bun run github:setup`. Cada paso lee primero el estado y sólo escribe lo que falta
@@ -149,6 +149,13 @@ async function readState(): Promise<RepoState> {
 	};
 }
 
+/** Crear el repo público exige `--yes` o un sí explícito. Una negativa, o no tener terminal, es FALLA: el resto del checkpoint no corre. */
+export async function approveRepoCreation(yes: boolean, ask: (question: string) => Promise<boolean>, results: StepResult[]): Promise<void> {
+	if (yes || (await ask(`¿Crear el repo PÚBLICO ${REPO}?`))) return;
+	results.push({ name: "crear repo", status: "fail", detail: "no confirmaste la creación del repo (sin terminal interactiva se toma como no: usá --yes)" });
+	throw new Error("no confirmaste la creación del repo");
+}
+
 const must = (ok: boolean, what: string) => {
 	if (!ok) throw new Error(`la verificación posterior no confirma: ${what}`);
 };
@@ -190,7 +197,7 @@ async function main(): Promise<void> {
 		const todo = new Set(steps);
 
 		if (todo.has("crear repo")) {
-			if (!yes && !(await confirm(`¿Crear el repo PÚBLICO ${REPO}?`))) throw new Error("no confirmaste la creación del repo");
+			await approveRepoCreation(yes, confirm, results);
 			await runStep("crear repo", async () => {
 				await sh(["gh", "repo", "create", REPO, "--public", "--description", DESCRIPTION]);
 				await ghApi("PATCH", `repos/${REPO}`, { has_wiki: false });
@@ -247,8 +254,8 @@ async function main(): Promise<void> {
 			}, results);
 		}
 		if (steps.length === 0) results.push({ name: "estado final", status: "ok", detail: "nada para cambiar" });
-	} catch {
-		// el resumen ya tiene el paso que falló
+	} catch (error) {
+		recordUnexpectedError(results, error);
 	} finally {
 		printSummary(results);
 	}
