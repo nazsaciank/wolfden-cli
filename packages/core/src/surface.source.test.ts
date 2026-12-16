@@ -71,6 +71,74 @@ function usesRuntimeGlobals(source: ts.SourceFile): string[] {
 	return found;
 }
 
+/** Nombres importados desde `internal/`; `*` si es un import de namespace o default (no se puede saber qué usa) */
+function internalImports(source: ts.SourceFile): string[] {
+	const names: string[] = [];
+	for (const statement of source.statements) {
+		if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier) || !/(^|\/)internal\//.test(statement.moduleSpecifier.text)) continue;
+		const clause = statement.importClause;
+		if (!clause || clause.name || (clause.namedBindings && ts.isNamespaceImport(clause.namedBindings))) names.push("*");
+		if (clause?.namedBindings && ts.isNamedImports(clause.namedBindings)) for (const element of clause.namedBindings.elements) names.push((element.propertyName ?? element.name).text);
+	}
+	return names.sort();
+}
+
+/** Nombre local de cada import: alias incluidos (`import { a as b }` da `a -> b`) */
+function localBindings(source: ts.SourceFile): Map<string, string[]> {
+	const map = new Map<string, string[]>();
+	for (const statement of source.statements) {
+		const bindings = ts.isImportDeclaration(statement) ? statement.importClause?.namedBindings : undefined;
+		if (!bindings || !ts.isNamedImports(bindings)) continue;
+		for (const element of bindings.elements) {
+			const imported = (element.propertyName ?? element.name).text;
+			map.set(imported, [...(map.get(imported) ?? []), element.name.text]);
+		}
+	}
+	return map;
+}
+
+/** Lo que sella con una clave: el sobre simétrico, el formato `v2.` o un `subtle.encrypt` directo */
+const SEALING = ["sealSymmetric", "encodeAuthenticatedEnvelope", "encrypt"];
+
+/**
+ * Funciones que tocan la derivación autenticada y además sellan. Fuera de `seal/` ninguna puede existir: una así fabrica copias `v2.` con otro
+ * nombre y `seal` deja de ser la única puerta. Mira identificadores reales del cuerpo (llamadas, accesos `x.encrypt`, alias de import).
+ */
+function sealingWithAuthenticatedKey(source: ts.SourceFile): string[] {
+	const imports = localBindings(source);
+	const derive = new Set(["deriveAuthenticatedKey", ...(imports.get("deriveAuthenticatedKey") ?? [])]);
+	const sealing = new Set(SEALING.flatMap((name) => [name, ...(imports.get(name) ?? [])]));
+	const found: string[] = [];
+	const identifiersIn = (node: ts.Node): string[] => {
+		const out: string[] = [];
+		const visit = (child: ts.Node) => {
+			if (ts.isIdentifier(child)) out.push(child.text);
+			ts.forEachChild(child, visit);
+		};
+		visit(node);
+		return out;
+	};
+	const visit = (node: ts.Node) => {
+		if ((ts.isFunctionDeclaration(node) || ts.isFunctionExpression(node) || ts.isArrowFunction(node) || ts.isMethodDeclaration(node)) && node.body) {
+			const ids = identifiersIn(node.body);
+			if (ids.some((id) => derive.has(id)) && ids.some((id) => sealing.has(id))) {
+				const parent = node.parent;
+				const name = node.name && ts.isIdentifier(node.name) ? node.name.text : parent && ts.isVariableDeclaration(parent) && ts.isIdentifier(parent.name) ? parent.name.text : "(anónima)";
+				found.push(name);
+			}
+		}
+		ts.forEachChild(node, visit);
+	};
+	visit(source);
+	return found;
+}
+
+/** Únicos importadores de `internal/` y qué puede traer cada uno. `crypto/seal.ts` sólo abre: nunca recibe el codificador del formato `v2.`. */
+const INTERNAL_IMPORTS: Record<string, string[]> = {
+	"crypto/seal.ts": ["decodeAuthenticatedEnvelope", "deriveAuthenticatedKey"],
+	"seal/index.ts": ["deriveAuthenticatedKey", "encodeAuthenticatedEnvelope"],
+};
+
 /** Convierte un patrón de `exports` con un único `*` en una regex sobre la ruta relativa a `dist/` */
 function exportTargets(): RegExp[] {
 	const manifest = JSON.parse(readFileSync(join(PACKAGE_ROOT, "package.json"), "utf8")) as { exports: Record<string, { default: string }> };
@@ -102,12 +170,18 @@ describe("superficie publicada del paquete", () => {
 		for (const file of internal) expect(targets.some((regex) => regex.test(file))).toBe(false);
 	});
 
-	test("./seal no es alcanzable bajo crypto/*", () => {
-		const manifest = JSON.parse(readFileSync(join(PACKAGE_ROOT, "package.json"), "utf8")) as { exports: Record<string, unknown> };
+	test("./seal no es alcanzable bajo crypto/*", async () => {
+		const manifest = JSON.parse(readFileSync(join(PACKAGE_ROOT, "package.json"), "utf8")) as { exports: Record<string, { default: string }> };
 		expect(Object.keys(manifest.exports).sort()).toEqual(["./crypto/*", "./protocol/*", "./seal"]);
-		expect(walk(join(DIST, "crypto")).some((path) => path.includes("seal/"))).toBe(false);
-		expect(exportTargets().some((regex) => regex.test("crypto/index.js"))).toBe(true);
-		expect(statSync(join(DIST, "seal", "index.js")).isFile()).toBe(true);
+		expect(manifest.exports["./seal"].default).toBe("./dist/seal/index.js");
+		// Ninguna entrada que no sea ./seal resuelve al código de sellado.
+		const others = Object.entries(manifest.exports).filter(([key]) => key !== "./seal").map(([, entry]) => entry.default.replace(/^\.\/dist\//, ""));
+		for (const pattern of others) expect(new RegExp(`^${pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace("*", ".+")}$`).test("seal/index.js")).toBe(false);
+		// Lo que crypto/seal publica es exactamente esto: abrir y el sellado anónimo del rescate, nunca un sellado autenticado.
+		const cryptoSeal = (await import(join(DIST, "crypto", "seal.js"))) as Record<string, unknown>;
+		expect(Object.keys(cryptoSeal).sort()).toEqual(["SEALED_AUTH_PATTERN", "SEALED_PATTERN", "openAuthenticated", "openSealed", "sealToPublicKey"]);
+		const seal = (await import(join(DIST, "seal", "index.js"))) as Record<string, unknown>;
+		expect(Object.keys(seal).sort()).toEqual(["sealAuthenticated", "sealItemKey"]);
 	});
 
 	test("LICENSE de core es idéntico al de la raíz y hay README", () => {
@@ -133,6 +207,21 @@ describe("aislamiento del código fuente", () => {
 			expect({ file: rel(path), reexported: reexported.length > 0 && touchesInternal, exportsFromInternal }).toEqual({ file: rel(path), reexported: false, exportsFromInternal: false });
 		}
 		expect(importers.sort()).toEqual(["crypto/seal.ts", "seal/index.ts"]);
+	});
+
+	test("cada importador de internal/ trae sólo lo que le corresponde", () => {
+		const actual: Record<string, string[]> = {};
+		for (const path of sourceFiles().filter((file) => !rel(file).startsWith("internal/"))) {
+			const names = internalImports(parse(readFileSync(path, "utf8"), path));
+			if (names.length > 0) actual[rel(path)] = names;
+		}
+		expect(actual).toEqual(INTERNAL_IMPORTS);
+	});
+
+	test("fuera de seal/ ninguna función deriva la clave autenticada y además sella", () => {
+		for (const path of sourceFiles().filter((file) => !/^(seal|internal)\//.test(rel(file)))) {
+			expect({ file: rel(path), sealing: sealingWithAuthenticatedKey(parse(readFileSync(path, "utf8"), path)) }).toEqual({ file: rel(path), sealing: [] });
+		}
 	});
 
 	test("hash-wasm sólo aparece en crypto/argon2.ts", () => {
@@ -167,6 +256,20 @@ describe("detectores del guard", () => {
 		expect(moduleSpecifiers(source)).toEqual(["node:fs", "./internal/z.ts", "./w.ts", "@/x", "hash-wasm"]);
 		expect(exportedNames(source)).toContain("x");
 		expect(exportedNames(source)).toContain("*");
+	});
+
+	test("ven qué se importa de internal/, con alias, namespace o default", () => {
+		expect(internalImports(parse(`import { deriveAuthenticatedKey as d, decodeAuthenticatedEnvelope } from "../internal/authenticated-seal.ts"; import { x } from "./y.ts";`))).toEqual(["decodeAuthenticatedEnvelope", "deriveAuthenticatedKey"]);
+		expect(internalImports(parse(`import * as internal from "../internal/authenticated-seal.ts";`))).toEqual(["*"]);
+		expect(internalImports(parse(`import internal from "../internal/authenticated-seal.ts";`))).toEqual(["*"]);
+	});
+
+	test("ven un sellado autenticado con otro nombre, alias o encrypt directo; no la apertura", () => {
+		const header = `import { deriveAuthenticatedKey } from "../internal/authenticated-seal.ts"; import { openSymmetric, sealSymmetric } from "./envelope.ts";`;
+		expect(sealingWithAuthenticatedKey(parse(`${header} export async function wrapForPeer(a, b) { const key = await deriveAuthenticatedKey(a, b); return sealSymmetric(key, a, b); }`))).toEqual(["wrapForPeer"]);
+		expect(sealingWithAuthenticatedKey(parse(`import { deriveAuthenticatedKey as d } from "../internal/a.ts"; import { sealSymmetric as s } from "./envelope.ts"; export const wrap = async (a) => s(await d(a), a);`))).toEqual(["wrap"]);
+		expect(sealingWithAuthenticatedKey(parse(`${header} export async function raw(a) { const key = await deriveAuthenticatedKey(a); return globalThis.crypto.subtle.encrypt({ name: "AES-GCM" }, key, a); }`))).toEqual(["raw"]);
+		expect(sealingWithAuthenticatedKey(parse(`${header} export async function openIt(a) { const key = await deriveAuthenticatedKey(a); return openSymmetric(key, a, a); }`))).toEqual([]);
 	});
 
 	test("ven funciones declaradas como flecha y accesos a process.env y Bun", () => {
