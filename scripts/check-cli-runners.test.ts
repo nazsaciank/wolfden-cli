@@ -84,9 +84,19 @@ describe("classifyRunners", () => {
 		expect(exit([job(UBU), job(WIN), notAcquired])).toBe(10);
 	});
 	test("--only macos-latest: sin runner -> 10; ejecutó y falló -> 1; success -> 0", () => {
-		expect(exit([noRunner()])).toBe(10);
-		expect(exit([job(MAC, { conclusion: "failure" })])).toBe(1);
-		expect(exit([job(MAC)])).toBe(0);
+		const onlyMac = (jobs: Job[]) => classifyRunners(jobs, [MAC]).exitCode;
+		expect(onlyMac([noRunner()])).toBe(10);
+		expect(onlyMac([job(MAC, { conclusion: "failure" })])).toBe(1);
+		expect(onlyMac([job(MAC)])).toBe(0);
+	});
+	test("sin jobs nunca es OK", () => {
+		expect(exit([])).toBe(1);
+		expect(classifyRunners([], [MAC]).exitCode).toBe(1);
+	});
+	test("falta un runner esperado -> 1 aunque los demás den success", () => {
+		const out = classifyRunners([job(UBU), job(WIN)]);
+		expect(out.exitCode).toBe(1);
+		expect(out.results).toContainEqual({ name: `runner ${MAC}`, status: "fail", detail: "el run no tiene este job" });
 	});
 });
 

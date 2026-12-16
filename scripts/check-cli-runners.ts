@@ -1,4 +1,4 @@
-import { checkPrecondition, hasCommand, parseFlags, printSummary, runStep, sh, waitFor, type StepResult } from "./lib/checkpoint";
+import { checkPrecondition, hasCommand, parseFlags, printSummary, recordUnexpectedError, runStep, sh, waitFor, type StepResult } from "./lib/checkpoint";
 
 /**
  * Checkpoint de runners en un comando: `bun run cli:check-runners`. Dispara el workflow `cli-runners.yml` (sólo `workflow_dispatch`),
@@ -70,13 +70,16 @@ export function jobStarted(job: Job): boolean {
 export type Classification = { results: StepResult[]; exitCode: number };
 
 /**
- * Gate de la publicación, cerrado por defecto. Ubuntu y windows: todo lo que no sea `success` es FALLA (incluido seguir en cola o en curso al
- * vencer la espera). macOS que llegó a ejecutar y no terminó en `success` es FALLA. Sólo un macOS que nunca ejecutó es AVISO. FALLA precede a
- * AVISO. Pura: sin red ni reloj.
+ * Gate de la publicación, cerrado por defecto. Cada runner de `expected` tiene que tener su job: uno ausente (o una lista vacía) es FALLA.
+ * Ubuntu y windows: todo lo que no sea `success` es FALLA (incluido seguir en cola o en curso al vencer la espera). macOS que llegó a ejecutar
+ * y no terminó en `success` es FALLA. Sólo un macOS que nunca ejecutó es AVISO. FALLA precede a AVISO. Pura: sin red ni reloj.
  */
-export function classifyRunners(jobs: Job[]): Classification {
+export function classifyRunners(jobs: Job[], expected: readonly string[] = RUNNERS): Classification {
 	const results: StepResult[] = [];
 	let warned = false;
+	for (const runner of expected) {
+		if (!jobs.some((job) => runnerOf(job) === runner)) results.push({ name: `runner ${runner}`, status: "fail", detail: "el run no tiene este job" });
+	}
 	for (const job of jobs) {
 		const runner = runnerOf(job);
 		const name = `runner ${runner}`;
@@ -159,14 +162,25 @@ async function dispatch(only: "macos-latest" | null, headSha: string): Promise<s
 	return runId;
 }
 
-/** Espera a que ubuntu/windows terminen y macOS termine o lleve `MACOS_QUEUE_LIMIT_MS` en cola. Devuelve los jobs a clasificar. */
-async function waitForJobs(runId: string, only: "macos-latest" | null): Promise<Job[]> {
+/**
+ * Espera a que ubuntu/windows terminen y macOS termine o lleve `MACOS_QUEUE_LIMIT_MS` en cola. Devuelve los jobs a clasificar y el último
+ * error de lectura si nunca pudo leerlos.
+ */
+async function waitForJobs(runId: string, only: "macos-latest" | null): Promise<{ jobs: Job[]; readError: string | null }> {
 	const started = Date.now();
 	let last: Job[] = [];
+	let read = false;
+	let readError = "sin respuesta";
 	const wanted = (jobs: Job[]) => jobs.filter((job) => (only ? runnerOf(job) === only : true));
 	await waitFor(
 		async () => {
-			last = wanted(await readJobs(runId));
+			try {
+				last = wanted(await readJobs(runId));
+				read = true;
+			} catch (error) {
+				readError = error instanceof Error ? error.message : String(error);
+				throw error;
+			}
 			const done = last.every((job) => {
 				if (job.status === "completed") return true;
 				return runnerOf(job).startsWith("macos") && !jobStarted(job) && Date.now() - started >= MACOS_QUEUE_LIMIT_MS;
@@ -175,7 +189,7 @@ async function waitForJobs(runId: string, only: "macos-latest" | null): Promise<
 		},
 		{ timeoutMs: RUN_TIMEOUT_MS, intervalMs: POLL_INTERVAL_MS },
 	);
-	return last;
+	return { jobs: last, readError: read ? null : readError };
 }
 
 async function main(): Promise<void> {
@@ -216,11 +230,12 @@ async function main(): Promise<void> {
 			runId = await dispatch(only, headSha);
 			return `run ${runId}`;
 		}, results);
-		const jobs = await waitForJobs(runId, only);
+		const { jobs, readError } = await waitForJobs(runId, only);
+		if (readError !== null) results.push({ name: "leer los jobs del run", status: "fail", detail: `no se pudieron leer los jobs del run ${runId}: ${readError}` });
 		// Un macOS que sigue en cola no debe quedar esperando runner en GitHub: se cancela el run (los demás jobs ya terminaron).
 		if (jobs.some((job) => job.status !== "completed")) await sh(["gh", "run", "cancel", runId, "--repo", REPO]).catch(() => undefined);
 
-		const classification = classifyRunners(jobs);
+		const classification = classifyRunners(jobs, only ? [only] : RUNNERS);
 		results.push(...classification.results);
 		exitCode = classification.exitCode;
 
@@ -240,7 +255,8 @@ async function main(): Promise<void> {
 				exitCode = 1;
 			});
 		}
-	} catch {
+	} catch (error) {
+		recordUnexpectedError(results, error);
 		exitCode = 1;
 	} finally {
 		printSummary(results);
