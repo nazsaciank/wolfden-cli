@@ -64,6 +64,35 @@ export function diffAssets(actual: string[], expected: string[]): { missing: str
 
 export const setupUsesLine = (sha: string) => `uses: ${REPO}/setup@${sha}`;
 
+export const VERSIONS_FILE = "setup/versions.json";
+
+/**
+ * Problemas del PR de hashes, el ancla de la action `setup`: tiene que tocar sólo `setup/versions.json`, agregar la versión con exactamente
+ * los hashes del `SHA256SUMS` del Release y dejar igual todas las demás versiones. Puro: recibe lo que se leyó del commit fijado.
+ */
+export function hashesPrProblems(input: { changedFiles: string[]; baseText: string; headText: string; version: string; releaseSums: Map<string, string> }): string[] {
+	const problems: string[] = [];
+	if (input.changedFiles.length !== 1 || input.changedFiles[0] !== VERSIONS_FILE) problems.push(`el PR toca ${input.changedFiles.join(", ") || "nada"}, sólo puede tocar ${VERSIONS_FILE}`);
+	let base: Record<string, Record<string, string>>;
+	let head: Record<string, Record<string, string>>;
+	try {
+		base = JSON.parse(input.baseText) as Record<string, Record<string, string>>;
+		head = JSON.parse(input.headText) as Record<string, Record<string, string>>;
+	} catch {
+		return [...problems, `${VERSIONS_FILE} no es JSON`];
+	}
+	if (base[input.version]) problems.push(`main ya tiene la versión ${input.version}`);
+	const expected = Object.fromEntries([...input.releaseSums].filter(([file]) => file !== "SHA256SUMS").sort(([a], [b]) => a.localeCompare(b)));
+	const added = head[input.version];
+	const sortedAdded = added ? Object.fromEntries(Object.entries(added).sort(([a], [b]) => a.localeCompare(b))) : undefined;
+	if (JSON.stringify(sortedAdded) !== JSON.stringify(expected)) problems.push(`los hashes de ${input.version} no son los del SHA256SUMS del Release`);
+	for (const version of new Set([...Object.keys(base), ...Object.keys(head)])) {
+		if (version === input.version) continue;
+		if (JSON.stringify(base[version]) !== JSON.stringify(head[version])) problems.push(`el PR cambia la versión ${version}`);
+	}
+	return problems;
+}
+
 export const SLSA_PROVENANCE_V1 = "https://slsa.dev/provenance/v1";
 export const GITHUB_HOSTED_BUILDER = "https://github.com/actions/runner/github-hosted";
 
@@ -178,6 +207,17 @@ async function publishedOnNpm(version: string): Promise<boolean> {
 }
 
 const sha256 = async (path: string) => createHash("sha256").update(await readFile(path)).digest("hex");
+
+/** `SHA256SUMS` publicado en el Release del tag. */
+async function releaseSums(tag: string): Promise<Map<string, string>> {
+	const dir = await mkdtemp(join(tmpdir(), "wolfden-release-"));
+	try {
+		await gh("release", "download", tag, "--repo", REPO, "--pattern", "SHA256SUMS", "--dir", dir);
+		return parseSha256Sums(await readFile(join(dir, "SHA256SUMS"), "utf8"));
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+}
 
 async function main(): Promise<void> {
 	const { dryRun } = parseFlags(process.argv.slice(2));
@@ -348,25 +388,44 @@ async function main(): Promise<void> {
 		// 6. PR de hashes
 		const branch = `setup-hashes/${tag}`;
 		if (dryRun) {
-			skipped(`mostrar el diff del PR ${branch}, pedir confirmación, mergear en local y pushear main`);
+			skipped(`verificar el PR ${branch} contra SHA256SUMS del Release, mostrar su diff, pedir confirmación, mergear su SHA en local y pushear main`);
 		} else {
-			let pr: { number: number; url: string } | undefined;
+			type OpenPr = { number: number; url: string; headRefOid: string };
+			let pr: OpenPr | undefined;
 			const merged = JSON.parse(await gh("pr", "list", "--repo", REPO, "--head", branch, "--state", "merged", "--json", "number")) as unknown[];
 			if (merged.length > 0) {
 				results.push({ name: `PR ${branch}`, status: "warn", detail: "ya estaba mergeado" });
 			} else {
 				await runStep(`PR ${branch}`, async () => {
 					const found = await waitFor(async () => {
-						const list = JSON.parse(await gh("pr", "list", "--repo", REPO, "--head", branch, "--state", "open", "--json", "number,url")) as { number: number; url: string }[];
+						const list = JSON.parse(await gh("pr", "list", "--repo", REPO, "--head", branch, "--state", "open", "--json", "number,url,headRefOid")) as OpenPr[];
 						pr = list[0];
 						return !!pr;
 					}, { timeoutMs: 5 * 60_000, intervalMs: 10_000 });
 					if (!found || !pr) throw new Error(`no apareció el PR ${branch}`);
 					return pr.url;
 				}, results);
-				const opened = pr as unknown as { number: number; url: string };
-				console.log(await gh("pr", "diff", String(opened.number), "--repo", REPO));
-				const accepted = await confirm(`¿Mergear los hashes de ${tag}?`);
+				const opened = pr as unknown as OpenPr;
+				// Todo lo que sigue (verificación, diff mostrado y merge) usa este SHA, no el nombre de la rama: si la rama se mueve después, lo que
+				// se mergea sigue siendo exactamente lo que se verificó y se mostró.
+				const prHead = opened.headRefOid;
+				await runStep("hashes del PR contra el Release", async () => {
+					if (!/^[0-9a-f]{40}$/.test(prHead)) throw new Error(`headRefOid inválido: '${prHead}'`);
+					await git("fetch", "--no-tags", "origin", `refs/heads/${branch}`);
+					const fetched = await git("rev-parse", "FETCH_HEAD");
+					if (fetched !== prHead) throw new Error(`la rama ${branch} está en ${fetched.slice(0, 7)} y el PR en ${prHead.slice(0, 7)}: relanzá cuando se estabilice`);
+					const problems = hashesPrProblems({
+						changedFiles: (await git("diff", "--name-only", `main...${prHead}`)).split("\n").filter(Boolean),
+						baseText: await git("show", `main:${VERSIONS_FILE}`),
+						headText: await git("show", `${prHead}:${VERSIONS_FILE}`),
+						version,
+						releaseSums: await releaseSums(tag),
+					});
+					if (problems.length > 0) throw new Error(problems.join("; "));
+					return `${prHead.slice(0, 7)} coincide con SHA256SUMS de ${tag}`;
+				}, results);
+				console.log(await git("diff", `main...${prHead}`));
+				const accepted = await confirm(`¿Mergear los hashes de ${tag} (${prHead.slice(0, 7)})?`);
 				const state = (await gh("pr", "view", String(opened.number), "--repo", REPO, "--json", "state", "--jq", ".state")).trim();
 				if (state === "MERGED") {
 					results.push({ name: "merge de hashes", status: "ok", detail: "ya mergeado (en el navegador)" });
@@ -378,11 +437,10 @@ async function main(): Promise<void> {
 					// `--author-email` exige un mail verificado en GitHub. GitHub marca el PR como mergeado al ver su commit en main.
 					await runStep("merge de hashes", async () => {
 						await assertPublicIdentity();
-						await git("fetch", "origin", branch);
-						await git("merge", "--no-ff", "-m", `setup: hashes de ${tag}`, `origin/${branch}`);
+						await git("merge", "--no-ff", "-m", `setup: hashes de ${tag}`, prHead);
 						await git("push", "origin", "main");
 						await git("push", "origin", "--delete", branch);
-						return "merge local pusheado a main";
+						return `merge local de ${prHead.slice(0, 7)} pusheado a main`;
 					}, results);
 				}
 			}

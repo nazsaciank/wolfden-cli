@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { OWNER_COMMIT_EMAIL } from "./check-public.ts";
-import { diffAssets, gitIdentityProblems, hostAsset, identEmail, integrityHex, npmProvenanceProblems, npmPurl, parseSha256Sums, pickReleaseRun, setupUsesLine, tagName } from "./release.ts";
+import { diffAssets, gitIdentityProblems, hashesPrProblems, hostAsset, identEmail, integrityHex, npmProvenanceProblems, npmPurl, parseSha256Sums, pickReleaseRun, setupUsesLine, tagName } from "./release.ts";
 
 const hash = "a".repeat(64);
 
@@ -114,5 +114,35 @@ describe("npmProvenanceProblems", () => {
 		expect(npmProvenanceProblems({ attestations: [] }, { name, version, integrity, commit })).toEqual(["no hay provenance SLSA v1"]);
 		expect(npmProvenanceProblems({}, { name, version, integrity, commit })).toEqual(["el registro no devolvió atestaciones"]);
 		expect(npmProvenanceProblems({ attestations: [{ predicateType: "https://slsa.dev/provenance/v1", bundle: { dsseEnvelope: { payload: Buffer.from("no json").toString("base64") } } }] }, { name, version, integrity, commit })).toEqual(["el payload DSSE no es JSON"]);
+	});
+});
+
+describe("hashesPrProblems", () => {
+	const sums = new Map([
+		["wolfden-linux-x64", "a".repeat(64)],
+		["wolfden-windows-x64.exe", "b".repeat(64)],
+	]);
+	const old = { "1.0.0": { "wolfden-linux-x64": "c".repeat(64) } };
+	const base = JSON.stringify(old);
+	const head = (added: Record<string, string>, rest: Record<string, Record<string, string>> = old) => JSON.stringify({ ...rest, "1.1.0": added });
+	const input = { changedFiles: ["setup/versions.json"], baseText: base, headText: head(Object.fromEntries(sums)), version: "1.1.0", releaseSums: sums };
+
+	test("acepta exactamente los hashes del Release, sin tocar nada más", () => expect(hashesPrProblems(input)).toEqual([]));
+	test("ignora la entrada SHA256SUMS si viene en el mapa", () => {
+		expect(hashesPrProblems({ ...input, releaseSums: new Map([...sums, ["SHA256SUMS", "d".repeat(64)]]) })).toEqual([]);
+	});
+	test("rechaza un hash distinto, uno de menos o uno de más", () => {
+		expect(hashesPrProblems({ ...input, headText: head({ ...Object.fromEntries(sums), "wolfden-linux-x64": "0".repeat(64) }) })).toHaveLength(1);
+		expect(hashesPrProblems({ ...input, headText: head({ "wolfden-linux-x64": "a".repeat(64) }) })).toHaveLength(1);
+		expect(hashesPrProblems({ ...input, headText: head({ ...Object.fromEntries(sums), "wolfden-extra": "e".repeat(64) }) })).toHaveLength(1);
+	});
+	test("rechaza tocar otros archivos o cambiar otra versión", () => {
+		expect(hashesPrProblems({ ...input, changedFiles: ["setup/versions.json", "setup/verify.sh"] })).toHaveLength(1);
+		expect(hashesPrProblems({ ...input, headText: head(Object.fromEntries(sums), { "1.0.0": { "wolfden-linux-x64": "f".repeat(64) } }) })).toEqual(["el PR cambia la versión 1.0.0"]);
+		expect(hashesPrProblems({ ...input, headText: head(Object.fromEntries(sums), {}) })).toEqual(["el PR cambia la versión 1.0.0"]);
+	});
+	test("rechaza una versión que main ya tiene y un JSON roto", () => {
+		expect(hashesPrProblems({ ...input, baseText: input.headText })).toContain("main ya tiene la versión 1.1.0");
+		expect(hashesPrProblems({ ...input, headText: "{" })).toEqual(["setup/versions.json no es JSON"]);
 	});
 });

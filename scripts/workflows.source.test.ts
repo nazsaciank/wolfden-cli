@@ -89,6 +89,15 @@ describe("workflows", () => {
 		expect(release).toContain("update-setup-hashes");
 	});
 
+	test("los hashes salen del Release y una rama existente sólo se reutiliza con el mismo contenido", () => {
+		const hashes = job(release, "setup-hashes");
+		expect(hashes).toContain('gh release download "$TAG" --pattern SHA256SUMS');
+		expect(hashes).not.toContain("download-artifact");
+		expect(hashes).toContain("git diff --quiet FETCH_HEAD -- setup/versions.json");
+		expect(hashes).toContain("git diff --name-only HEAD...FETCH_HEAD");
+		expect(hashes).not.toContain("no se vuelve a empujar");
+	});
+
 	test("ci.yml ensaya la publicación y lintea workflows", () => {
 		const ci = read(".github/workflows/ci.yml");
 		expect(ci).toContain("publish-dry-run:");
