@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { NPM_VERSION } from "./npm-bootstrap";
 
 const root = join(import.meta.dir, "..");
 const read = (rel: string) => readFileSync(join(root, rel), "utf8");
@@ -52,6 +53,13 @@ describe("workflows", () => {
 	test("nada de bun publish ni tokens de npm", () => {
 		for (const text of [release, publishScript]) expect(text).not.toMatch(/bun publish|NPM_TOKEN|NODE_AUTH_TOKEN/);
 		expect(publishScript).toContain("npm publish");
+	});
+
+	test("una sola versión de npm: la de npm:bootstrap", () => {
+		const pinned = WORKFLOWS.flatMap((file) => [...read(file).matchAll(/NPM_VERSION:\s*"([^"]+)"/g)].map((m) => m[1]));
+		expect(pinned.length).toBeGreaterThanOrEqual(2);
+		for (const version of pinned) expect(version).toBe(NPM_VERSION);
+		for (const file of WORKFLOWS) expect(read(file)).not.toMatch(/npm@[0-9]/);
 	});
 
 	test("ningún workflow usa pull_request_target", () => {

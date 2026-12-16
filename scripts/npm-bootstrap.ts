@@ -11,7 +11,10 @@ import { checkPrecondition, hasCommand, parseFlags, printSummary, recordUnexpect
  * `--dry-run` sólo lee. `--deprecate-placeholders` marca los 0.0.1 como reservados, después del primer release real.
  */
 
-/** Versión exacta de npm (>= 11.15 para `npm trust`), resuelta con `npm view npm@11 version`. Soporta Node 20.17+ y 22.9+. */
+/**
+ * Única versión de npm del repo: la usan este script, `release.yml` y `ci.yml` (un test lo verifica). >= 11.15 por `npm trust` y >= 11.5.1
+ * por trusted publishing. Se queda en npm 11 porque soporta Node 20.17+ y 22.9+; npm 12 exige Node 22.22.2+ en la máquina del dueño.
+ */
 export const NPM_VERSION = "11.21.3";
 export const NPM_MIN_VERSION = "11.15.0";
 export const REPOSITORY = "nazsaciank/wolfden-cli";

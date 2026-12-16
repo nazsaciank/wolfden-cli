@@ -13,8 +13,8 @@ concurrency:
 permissions: {}
 
 env:
-  # Versión exacta de npm con trusted publishing (>= 11.5.1).
-  NPM_VERSION: "12.2.3"
+  # Versión exacta de npm: la misma de scripts/npm-bootstrap.ts (NPM_VERSION), un test lo verifica.
+  NPM_VERSION: "11.21.3"
 
 jobs:
   verify:
