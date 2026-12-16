@@ -43,17 +43,28 @@ describe("workflows", () => {
 		expect(job(release, "publish")).toContain("environment: release");
 	});
 
-	test("id-token: write sólo en build y publish", () => {
-		expect(release.match(/id-token: write/g)).toHaveLength(2);
-		expect(job(release, "build")).toContain("id-token: write");
-		expect(job(release, "publish")).toContain("id-token: write");
+	test("id-token: write y la atestación sólo en publish, detrás del environment", () => {
+		expect(release.match(/id-token: write/g)).toHaveLength(1);
+		const publish = job(release, "publish");
+		expect(publish).toContain("id-token: write");
+		expect(publish).toContain("actions/attest@");
+		expect(release.match(/actions\/attest@/g)).toHaveLength(1);
+		expect(job(release, "build")).not.toMatch(/id-token|attestations: write/);
 	});
 
-	test("publish usa publish-packages.ts, instala y compila", () => {
+	test("build arma los tarballs de npm; publish no instala ni compila, sólo verifica y sube", () => {
+		const build = job(release, "build");
+		expect(build).toContain("publish-packages.ts --pack dist-npm");
+		expect(build).toContain("name: dist-npm");
 		const publish = job(release, "publish");
-		expect(publish).toContain("scripts/publish-packages.ts");
-		expect(publish).toContain("bun install --frozen-lockfile");
-		expect(publish).toContain("bun run build");
+		expect(publish).toContain("scripts/publish-packages.ts --from dist-npm");
+		expect(publish).toContain("sha256sum --check --strict SHA256SUMS");
+		expect(publish).not.toMatch(/bun install|bun run build|npm pack|--pack /);
+		expect(publishScript).toContain("--provenance");
+	});
+
+	test("npm se instala sin scripts de instalación", () => {
+		for (const file of WORKFLOWS) for (const line of read(file).split("\n").filter((l) => l.includes("npm install -g"))) expect(line).toContain("--ignore-scripts");
 	});
 
 	test("nada de bun publish ni tokens de npm", () => {
@@ -81,7 +92,8 @@ describe("workflows", () => {
 	test("ci.yml ensaya la publicación y lintea workflows", () => {
 		const ci = read(".github/workflows/ci.yml");
 		expect(ci).toContain("publish-dry-run:");
-		expect(ci).toContain("publish-packages.ts --dry-run");
+		expect(ci).toContain("publish-packages.ts --pack dist-npm");
+		expect(ci).toContain("publish-packages.ts --from dist-npm --dry-run");
 		expect(ci).toContain("bun run lint:workflows");
 	});
 });

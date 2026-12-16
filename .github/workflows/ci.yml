@@ -31,7 +31,7 @@ jobs:
       - run: bun run smoke:pack
       - run: bun run lint:workflows
 
-  # Ensaya la publicación antes del primer tag: mismo build, `npm pack` y `npm publish --dry-run` de core y cli.
+  # Ensaya la publicación: mismo build, los tarballs de `--pack` y `npm publish --dry-run` de esos tarballs.
   publish-dry-run:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -55,5 +55,6 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24
-      - run: npm install -g "npm@$NPM_VERSION"
-      - run: bun run scripts/publish-packages.ts --dry-run
+      - run: npm install -g --ignore-scripts "npm@$NPM_VERSION"
+      - run: bun run scripts/publish-packages.ts --pack dist-npm
+      - run: bun run scripts/publish-packages.ts --from dist-npm --dry-run
