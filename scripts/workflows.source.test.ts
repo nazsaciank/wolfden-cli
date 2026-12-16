@@ -32,6 +32,12 @@ describe("workflows", () => {
 		expect(release).toMatch(/tags: \["v\*"\]/);
 	});
 
+	test("verify exige que el tag apunte a un commit de main antes de compilar", () => {
+		const verify = job(release, "verify");
+		expect(verify).toContain('git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD');
+		expect(verify.indexOf("merge-base --is-ancestor")).toBeLessThan(verify.indexOf("bun install"));
+	});
+
 	test("environment: release sólo en publish", () => {
 		expect(release.match(/environment: release/g)).toHaveLength(1);
 		expect(job(release, "publish")).toContain("environment: release");
