@@ -252,7 +252,7 @@ async function main(): Promise<void> {
 		// 6. PR de hashes
 		const branch = `setup-hashes/${tag}`;
 		if (dryRun) {
-			skipped(`mostrar el diff del PR ${branch}, pedir confirmación y mergear`);
+			skipped(`mostrar el diff del PR ${branch}, pedir confirmación, mergear en local y pushear main`);
 		} else {
 			let pr: { number: number; url: string } | undefined;
 			const merged = JSON.parse(await gh("pr", "list", "--repo", REPO, "--head", branch, "--state", "merged", "--json", "number")) as unknown[];
@@ -278,8 +278,17 @@ async function main(): Promise<void> {
 					results.push({ name: "merge de hashes", status: "fail", detail: `no mergeaste: revisá ${opened.url} y relanzá` });
 					throw new Error("sin merge");
 				} else {
-					// Autor explícito: sin él, GitHub puede firmar el squash con el mail privado de la cuenta.
-				await runStep("merge de hashes", async () => void (await gh("pr", "merge", String(opened.number), "--repo", REPO, "--squash", "--delete-branch", "--author-email", OWNER_COMMIT_EMAIL)), results);
+					// Merge local con la identidad del repo, nunca en GitHub: un merge hecho allá puede firmarse con el mail privado de la cuenta, y
+					// `--author-email` exige un mail verificado en GitHub. GitHub marca el PR como mergeado al ver su commit en main.
+					await runStep("merge de hashes", async () => {
+						const email = await git("config", "user.email");
+						if (email !== OWNER_COMMIT_EMAIL) throw new Error(`git config user.email es '${email}', se esperaba ${OWNER_COMMIT_EMAIL}`);
+						await git("fetch", "origin", branch);
+						await git("merge", "--no-ff", "-m", `setup: hashes de ${tag}`, `origin/${branch}`);
+						await git("push", "origin", "main");
+						await git("push", "origin", "--delete", branch);
+						return "merge local pusheado a main";
+					}, results);
 				}
 			}
 			await runStep("actualizar main", async () => {
