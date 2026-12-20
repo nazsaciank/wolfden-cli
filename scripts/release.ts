@@ -49,6 +49,28 @@ export function pickReleaseRun(runs: WorkflowRun[], tag: string, sha: string): W
 		.sort((a, b) => b.databaseId - a.databaseId)[0];
 }
 
+export type MainSyncPlan = "in-sync" | "push" | "diverged";
+
+/** Qué hacer con `main` frente a `origin/main`: nada, empujar por fast-forward o frenar si divergió. */
+export function mainSyncPlan(input: { local: string; remote: string; remoteIsAncestor: boolean; ahead: number }): MainSyncPlan {
+	if (input.local === input.remote) return "in-sync";
+	return input.remoteIsAncestor && input.ahead > 0 ? "push" : "diverged";
+}
+
+export interface JobState {
+	name: string;
+	status: string;
+	conclusion: string | null;
+}
+
+/** Resultado de la aprobación del environment: el job `publish` tiene que haber salido de `waiting` hacia ejecución o éxito. */
+export function approvalOutcome(jobs: JobState[]): "approved" | "rejected" {
+	const publish = jobs.find((job) => job.name === "publish");
+	if (!publish) return "rejected";
+	if (publish.status === "in_progress") return "approved";
+	return publish.status === "completed" && publish.conclusion === "success" ? "approved" : "rejected";
+}
+
 /** Asset del binario para una plataforma de Node (`darwin`, `linux`, `win32`) y arquitectura. */
 export function hostAsset(os: string, cpu: string): string | undefined {
 	const osName = os === "win32" ? "windows" : os;
@@ -244,10 +266,21 @@ async function main(): Promise<void> {
 		}, ctx);
 		// Antes de crear o pushear nada: el tag anotado se firma con la identidad del committer.
 		await checkPrecondition("identidad pública de git", assertPublicIdentity, ctx);
-		await checkPrecondition("main igual a origin/main", async () => {
-			await git("fetch", "origin");
+		await checkPrecondition("main sincronizado con origin/main", async () => {
+			await git("fetch", "origin", "main");
 			const [local, remote] = [await git("rev-parse", "main"), await git("rev-parse", "origin/main")];
-			if (local !== remote) throw new Error("main local difiere de origin/main: pusheá o actualizá antes");
+			const remoteIsAncestor = await git("merge-base", "--is-ancestor", "origin/main", "main").then(() => true, () => false);
+			const ahead = Number(await git("rev-list", "--count", "origin/main..main"));
+			const plan = mainSyncPlan({ local, remote, remoteIsAncestor, ahead });
+			if (plan === "diverged") throw new Error("main divergió de origin/main: resolvelo a mano");
+			if (plan === "in-sync") return "al día";
+			if (dryRun) {
+				results.push({ name: "(dry-run) push de main", status: "warn", detail: `se pushearía main (${ahead} commits)` });
+				return "adelantado";
+			}
+			if (!(await confirm(`main tiene ${ahead} commits que origin no tiene. ¿Pushear main por fast-forward?`))) throw new Error("no confirmaste el push de main");
+			await git("push", "origin", "main");
+			return `${ahead} commits pusheados`;
 		}, ctx);
 		sha = await git("rev-parse", "HEAD");
 		await checkPrecondition(`version:check ${tag}`, async () => void (await sh(["bun", "run", "version:check", tag])), ctx);
@@ -313,10 +346,16 @@ async function main(): Promise<void> {
 				console.log("\nAprobá en el navegador o acá. La configuración de trusted publishing de npm vence a los 2 días de configurada.");
 				console.log(`https://github.com/${REPO}/actions/runs/${id}`);
 				const approved = await confirm(`¿Aprobar la publicación de ${tag} en npm y Releases?`);
-				// Aprobado en el navegador mientras esperaba la respuesta: ya no queda nada pendiente y se sigue.
+				// Aprobado en el navegador mientras esperaba la respuesta: ya no queda nada pendiente y se sigue. Que no haya nada pendiente
+				// también pasa si se rechazó o canceló: se mira el estado real del job.
 				const stillWaiting = await pending(id);
 				if (stillWaiting.length === 0) {
-					results.push({ name: "aprobación del environment release", status: "ok", detail: "ya aprobada (en el navegador)" });
+					if (approvalOutcome(await runJobs(id)) === "approved") {
+						results.push({ name: "aprobación del environment release", status: "ok", detail: "ya aprobada (en el navegador)" });
+					} else {
+						results.push({ name: "aprobación del environment release", status: "fail", detail: "rechazada o cancelada" });
+						throw new Error("aprobación rechazada o cancelada");
+					}
 				} else if (!approved) {
 					results.push({ name: "aprobación del environment release", status: "fail", detail: "no aprobaste: nada se publicó (relanzá `bun run release` para retomar)" });
 					throw new Error("sin aprobación");

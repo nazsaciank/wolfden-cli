@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { OWNER_COMMIT_EMAIL } from "./check-public.ts";
-import { diffAssets, gitIdentityProblems, hashesPrProblems, hostAsset, identEmail, integrityHex, npmProvenanceProblems, npmPurl, parseSha256Sums, pickReleaseRun, setupUsesLine, tagName } from "./release.ts";
+import { approvalOutcome, diffAssets, gitIdentityProblems, hashesPrProblems, hostAsset, identEmail, integrityHex, mainSyncPlan, npmProvenanceProblems, npmPurl, parseSha256Sums, pickReleaseRun, setupUsesLine, tagName } from "./release.ts";
 
 const hash = "a".repeat(64);
 
@@ -144,5 +144,25 @@ describe("hashesPrProblems", () => {
 	test("rechaza una versión que main ya tiene y un JSON roto", () => {
 		expect(hashesPrProblems({ ...input, baseText: input.headText })).toContain("main ya tiene la versión 1.1.0");
 		expect(hashesPrProblems({ ...input, headText: "{" })).toEqual(["setup/versions.json no es JSON"]);
+	});
+});
+
+describe("mainSyncPlan", () => {
+	test("iguales: nada que hacer", () => expect(mainSyncPlan({ local: "a", remote: "a", remoteIsAncestor: true, ahead: 0 })).toBe("in-sync"));
+	test("adelantado por fast-forward: push", () => expect(mainSyncPlan({ local: "b", remote: "a", remoteIsAncestor: true, ahead: 3 })).toBe("push"));
+	test("divergido: frena", () => expect(mainSyncPlan({ local: "b", remote: "a", remoteIsAncestor: false, ahead: 2 })).toBe("diverged"));
+});
+
+describe("approvalOutcome", () => {
+	const job = (status: string, conclusion: string | null) => [{ name: "verify", status: "completed", conclusion: "success" }, { name: "publish", status, conclusion }];
+	test("en ejecución o exitoso: aprobada", () => {
+		expect(approvalOutcome(job("in_progress", null))).toBe("approved");
+		expect(approvalOutcome(job("completed", "success"))).toBe("approved");
+	});
+	test("cancelado, fallado o todavía esperando: rechazada", () => {
+		expect(approvalOutcome(job("completed", "cancelled"))).toBe("rejected");
+		expect(approvalOutcome(job("completed", "failure"))).toBe("rejected");
+		expect(approvalOutcome(job("waiting", null))).toBe("rejected");
+		expect(approvalOutcome([])).toBe("rejected");
 	});
 });
