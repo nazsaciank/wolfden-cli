@@ -10,7 +10,15 @@ import type { Keychain } from "../session.ts";
 export const TEST_SERVER = "https://vault.example.com";
 
 export function baseEnv(overrides: Partial<CliEnv> = {}): CliEnv {
-	return { credential: null, key: null, server: null, githubActions: false, oidcRequestUrl: null, oidcRequestToken: null, noColor: false, debug: false, ...overrides };
+	return { credential: null, key: null, server: null, githubActions: false, oidcRequestUrl: null, oidcRequestToken: null, noColor: false,
+		debug: false,
+		sshConnection: false,
+		sshTty: false,
+		display: false,
+		waylandDisplay: false,
+		wsl: false,
+		browser: null,
+		...overrides };
 }
 
 export type LinkedFixture = {

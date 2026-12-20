@@ -10,6 +10,12 @@ export type CliEnv = {
 	oidcRequestToken: string | null;
 	noColor: boolean;
 	debug: boolean;
+	sshConnection: boolean;
+	sshTty: boolean;
+	display: boolean;
+	waylandDisplay: boolean;
+	wsl: boolean;
+	browser: string | null;
 };
 
 /** Variables que guardan material de credencial de la máquina: `run` las saca del entorno del hijo. Una nueva se suma acá y la lee `readCliEnv`. */
@@ -50,6 +56,12 @@ export function readCliEnv(): CliEnv {
 		oidcRequestToken: read("ACTIONS_ID_TOKEN_REQUEST_TOKEN"),
 		noColor: read("NO_COLOR") !== null,
 		debug: read("WOLFDEN_DEBUG") !== null,
+		sshConnection: read("SSH_CONNECTION") !== null || read("SSH_CLIENT") !== null,
+		sshTty: read("SSH_TTY") !== null,
+		display: read("DISPLAY") !== null,
+		waylandDisplay: read("WAYLAND_DISPLAY") !== null,
+		wsl: read("WSL_DISTRO_NAME") !== null || read("WSL_INTEROP") !== null,
+		browser: read("BROWSER"),
 	};
 }
 
