@@ -94,3 +94,33 @@ jobs:
           else
             bun run keychain-smoke.ts
           fi
+
+  setup-action:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.os == 'macos' && '["macos-latest"]' || '["ubuntu-latest","windows-latest","macos-latest"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      # actions/checkout v7.0.1.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      # oven-sh/setup-bun v2.2.0.
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: "1.2.22"
+      # Última versión ya publicada con hashes en setup/versions.json.
+      - name: Versión publicada
+        id: published
+        shell: bash
+        run: |
+          version="$(bun -e 'const v = await Bun.file("setup/versions.json").json(); console.log(Object.keys(v).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).at(-1))')"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: ./setup
+        with:
+          version: ${{ steps.published.outputs.version }}
+      - name: wolfden --version
+        shell: bash
+        run: wolfden --version

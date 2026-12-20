@@ -61,14 +61,19 @@ runs:
       shell: bash
       env:
         WOLFDEN_VERSION: ${{ inputs.version }}
+        WOLFDEN_ASSET: ${{ steps.asset.outputs.asset }}
       run: |
         set -euo pipefail
-        PATH="$RUNNER_TEMP/wolfden-bin:$PATH"
-        out="$(wolfden --version)"
-        case "$out" in
-          *"$WOLFDEN_VERSION"*) echo "OK wolfden $out" ;;
-          *)
-            echo "wolfden --version devolvió '$out', se esperaba $WOLFDEN_VERSION" >&2
-            exit 1
-            ;;
+        bin="$RUNNER_TEMP/wolfden-bin/wolfden"
+        case "$WOLFDEN_ASSET" in
+          *.exe) bin="$RUNNER_TEMP/wolfden-bin/wolfden.exe" ;;
         esac
+        out="$("$bin" --version)"
+        out="${out#wolfden }"
+        out="${out#v}"
+        if [ "$out" = "$WOLFDEN_VERSION" ]; then
+          echo "OK wolfden $out"
+        else
+          echo "wolfden --version devolvió '$out', se esperaba $WOLFDEN_VERSION" >&2
+          exit 1
+        fi
