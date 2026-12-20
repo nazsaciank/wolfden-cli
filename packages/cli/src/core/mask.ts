@@ -15,7 +15,14 @@ function buildPatterns(secrets: string[]): Uint8Array[] {
 		candidates.add(encodeURIComponent(secret));
 		let binary = "";
 		for (const byte of encoder.encode(secret)) binary += String.fromCharCode(byte);
-		candidates.add(btoa(binary));
+		const padded = btoa(binary);
+		const unpadded = padded.replace(/=+$/, "");
+		const url = unpadded.replace(/\+/g, "-").replace(/\//g, "_");
+		candidates.add(padded);
+		candidates.add(unpadded);
+		candidates.add(url);
+		if (url !== unpadded) candidates.add(padded.replace(/\+/g, "-").replace(/\//g, "_"));
+		else candidates.add(padded);
 		if (secret.includes("\n")) {
 			for (const line of secret.split(/\r?\n/)) {
 				if (line.length >= MIN_LINE_CHARS) candidates.add(line);
@@ -53,7 +60,7 @@ function isPartialPrefix(buffer: Uint8Array, offset: number, patterns: Uint8Arra
 	return false;
 }
 
-export function createMasker(secrets: string[]): { transform(chunk: Uint8Array): Uint8Array; flush(): Uint8Array } {
+export function createMasker(secrets: string[]): { transform(chunk: Uint8Array): Uint8Array; flush(): Uint8Array; hasRetained(): boolean } {
 	const patterns = buildPatterns(secrets);
 	let retained: Uint8Array = new Uint8Array(0);
 
@@ -87,6 +94,9 @@ export function createMasker(secrets: string[]): { transform(chunk: Uint8Array):
 			const result = scan(buffer, true);
 			retained = result.rest;
 			return result.out;
+		},
+		hasRetained() {
+			return retained.length > 0;
 		},
 		flush() {
 			const buffer = retained;

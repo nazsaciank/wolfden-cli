@@ -69,16 +69,38 @@ export async function writeChunk(target: DrainableWriter, chunk: Uint8Array): Pr
 	await new Promise<void>((resolve) => target.once?.("drain", resolve));
 }
 
-/** Copia cada chunk de `stream` por un masker hacia `target`; al terminar el stream vacía lo retenido. */
-async function pump(stream: ReadableStream<Uint8Array> | null | undefined, secrets: string[], target: DrainableWriter): Promise<void> {
+/** Tiempo sin datos nuevos tras el cual se emite lo retenido que no llegó a completar un secret. */
+export const MASK_IDLE_MS = 100;
+
+
+/** Copia cada chunk de `stream` por un masker hacia `target`; con el stream en silencio emite lo retenido y al terminar vacía el resto. */
+export async function pump(stream: ReadableStream<Uint8Array> | null | undefined, secrets: string[], target: DrainableWriter, idleMs: number = MASK_IDLE_MS): Promise<void> {
 	if (!stream) return;
 	const masker = createMasker(secrets);
 	const reader = stream.getReader();
+	type ReadResult = Awaited<ReturnType<typeof reader.read>>;
+	let pending: Promise<ReadResult> | null = null;
 	for (;;) {
-		const { done, value } = await reader.read();
-		if (done) break;
-		if (value) {
-			const out = masker.transform(value);
+		const current: Promise<ReadResult> = (pending ??= reader.read());
+		let result: ReadResult | "idle";
+		if (masker.hasRetained()) {
+			let timer: ReturnType<typeof setTimeout> | undefined;
+			const idle = new Promise<"idle">((resolve) => {
+				timer = setTimeout(() => resolve("idle"), idleMs);
+				(timer as { unref?: () => void }).unref?.();
+			});
+			result = await Promise.race([current, idle]);
+			clearTimeout(timer);
+		} else result = await current;
+		if (result === "idle") {
+			const rest = masker.flush();
+			if (rest.length > 0) await writeChunk(target, rest);
+			continue;
+		}
+		pending = null;
+		if (result.done) break;
+		if (result.value) {
+			const out = masker.transform(result.value);
 			if (out.length > 0) await writeChunk(target, out);
 		}
 	}

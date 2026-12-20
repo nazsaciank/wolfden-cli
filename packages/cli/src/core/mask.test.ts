@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { pump } from "../commands/run.ts";
 import { createMasker } from "./mask.ts";
 
 const encoder = new TextEncoder();
@@ -101,5 +102,67 @@ describe("createMasker", () => {
 	test("un patrón completo dentro de bytes retenidos, no al inicio, se enmascara en flush", () => {
 		const output = run(["bcde", "abcdbcde99"], [encoder.encode("zzabcdbcde")]);
 		expect(output).toBe("zzabcd***");
+	});
+});
+
+describe("variantes base64", () => {
+	const secret = "Zq9!kLm2#pXw8RtYv4Nb?>";
+	const bytes = encoder.encode(secret);
+	let binary = "";
+	for (const byte of bytes) binary += String.fromCharCode(byte);
+	const padded = btoa(binary);
+	const unpadded = padded.replace(/=+$/, "");
+	const url = unpadded.replace(/\+/g, "-").replace(/\//g, "_");
+
+	test("base64 sin padding y base64url se enmascaran", () => {
+		expect(padded).not.toBe(unpadded);
+		expect(url).not.toBe(unpadded);
+		for (const variant of [padded, unpadded, url]) {
+			expect(run([secret], [encoder.encode(`x ${variant} y`)])).toBe("x *** y");
+		}
+	});
+});
+
+describe("flush por inactividad", () => {
+	const secret = "Zq9!kLm2#pXw8RtYv4Nb";
+
+	function controlled() {
+		let push!: (value: Uint8Array) => void;
+		let close!: () => void;
+		const stream = new ReadableStream<Uint8Array>({
+			start(controller) {
+				push = (value) => controller.enqueue(value);
+				close = () => controller.close();
+			},
+		});
+		return { stream, push, close };
+	}
+	const sink = () => {
+		const chunks: string[] = [];
+		return { target: { write: (chunk: string | Uint8Array) => (chunks.push(typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk)), true) }, text: () => chunks.join("") };
+	};
+	const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+	test("lo retenido sale tal cual tras el silencio", async () => {
+		const { stream, push, close } = controlled();
+		const out = sink();
+		const done = pump(stream, [secret], out.target as never, 20);
+		push(encoder.encode(`hola ${secret.slice(0, 8)}`));
+		await wait(80);
+		expect(out.text()).toBe(`hola ${secret.slice(0, 8)}`);
+		close();
+		await done;
+	});
+
+	test("si el siguiente chunk completa el secret antes del flush, se enmascara entero", async () => {
+		const { stream, push, close } = controlled();
+		const out = sink();
+		const done = pump(stream, [secret], out.target as never, 200);
+		push(encoder.encode(`hola ${secret.slice(0, 8)}`));
+		await wait(20);
+		push(encoder.encode(`${secret.slice(8)} fin`));
+		close();
+		await done;
+		expect(out.text()).toBe("hola *** fin");
 	});
 });
