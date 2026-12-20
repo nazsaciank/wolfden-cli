@@ -1,6 +1,6 @@
 {
 	"name": "@wolfden-vault/cli",
-	"version": "1.2.0",
+	"version": "1.2.1",
 	"description": "CLI de Wolfden Vault: lee secrets desde una máquina vinculada",
 	"license": "Apache-2.0",
 	"type": "module",
@@ -38,7 +38,7 @@
 		}
 	},
 	"dependencies": {
-		"@wolfden-vault/core": "1.2.0",
+		"@wolfden-vault/core": "1.2.1",
 		"zod": "4.4.3"
 	},
 	"repository": {
