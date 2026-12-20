@@ -7,7 +7,8 @@ import { toBase64Url } from "@wolfden-vault/core/crypto/encoding";
 import { generateUserKeyPair, publicKeyId } from "@wolfden-vault/core/crypto/keypair";
 import type { SpawnFn } from "../github.ts";
 import { LAST_LOGIN_KEY } from "../session.ts";
-import { TEST_SERVER, baseEnv, fail, memoryKeychain, ok, rejection } from "../testing/session.ts";
+import { createLinkMaterial } from "../core/machine-keys.ts";
+import { TEST_SERVER, baseEnv, linkedFixture, fail, memoryKeychain, ok, rejection } from "../testing/session.ts";
 import { runLogin } from "./login.ts";
 
 async function makeOwner() {
@@ -16,7 +17,9 @@ async function makeOwner() {
 }
 
 type Scenario = {
-	statuses?: ("pending" | "approved" | "denied" | "expired")[];
+	statuses?: ("pending" | "approved" | "authorized" | "denied" | "denied-key" | "expired")[];
+	browserLogin?: boolean;
+	confirmFails?: boolean;
 	startFailures?: number;
 	machineUidOverride?: string;
 };
@@ -29,13 +32,29 @@ async function harness(scenario: Scenario = {}) {
 	let starts = 0;
 	const statuses = scenario.statuses ?? ["pending", "approved"];
 	let inits = 0;
+	const confirms: string[] = [];
+	const startAuth: (string | undefined)[] = [];
+	const events: string[] = [];
 	const fetcher = async (url: string, init: RequestInit) => {
 		if (url.endsWith("/link/init")) {
 			const machineUid = `INITUID${String(++inits).padStart(5, "0")}`;
-			return ok({ machineUid, linkToken: `tok-${machineUid}`, expiresAt: "2099-01-01T00:00:00.000Z" });
+			return ok({ machineUid, linkToken: `tok-${machineUid}`, expiresAt: "2099-01-01T00:00:00.000Z", ...(scenario.browserLogin ? { browserLogin: true } : {}) });
+		}
+		if (url.endsWith("/link/confirm")) {
+			const outcome = JSON.parse(init.body as string).outcome as string;
+			confirms.push(outcome);
+			events.push(`confirm:${outcome}`);
+			if (scenario.confirmFails) return fail("MACHINE_LINK_INVALID", 409);
+			const last = bodies[bodies.length - 1];
+			return ok(
+				outcome === "saved"
+					? { outcome, machine: { uid: last.machineUid, name: last.name, kind: last.kind, expiresAt: "2027-03-04T00:00:00.000Z" }, itemCount: 1, groupCount: 2 }
+					: { outcome },
+			);
 		}
 		if (url.endsWith("/link/start")) {
 			starts++;
+			startAuth.push((init.headers as Record<string, string>).Authorization);
 			const parsed = JSON.parse(init.body as string);
 			expect(parsed.machineUid).toBeUndefined();
 			const body = { ...parsed, machineUid: (parsed.linkToken as string).slice(4) };
@@ -47,22 +66,24 @@ async function harness(scenario: Scenario = {}) {
 		const status = statuses[Math.min(polls++, statuses.length - 1)];
 		const last = bodies[bodies.length - 1];
 		const result: LinkStatusResult =
-			status === "approved"
-				? {
-						status: "approved",
-						machine: {
-							uid: scenario.machineUidOverride ?? (last.machineUid as string),
-							name: last.name as string,
-							kind: last.kind as "laptop" | "github",
-							expiresAt: "2027-03-04T00:00:00.000Z",
-						},
-						owner,
-					}
-				: { status };
+			status === "denied-key"
+				? { status: "denied", reason: "keyMismatch" }
+				: status === "approved" || status === "authorized"
+					? {
+							status,
+							machine: {
+								uid: scenario.machineUidOverride ?? (last.machineUid as string),
+								name: last.name as string,
+								kind: last.kind as "laptop" | "github",
+								expiresAt: "2027-03-04T00:00:00.000Z",
+							},
+							owner,
+						}
+					: { status };
 		return ok(result);
 	};
 	const lines: string[] = [];
-	return { owner, bodies, bearers, fetcher, lines, out: (line: string) => lines.push(line), sleep: async () => {}, polls: () => polls };
+	return { owner, bodies, bearers, confirms, startAuth, events, fetcher, lines, out: (line: string) => lines.push(line), sleep: async () => {}, polls: () => polls };
 }
 
 const ghSpawn =
@@ -299,5 +320,179 @@ describe("login --github", () => {
 			}),
 		);
 		expect(error.exitCode).toBe(2);
+	});
+});
+
+function fakeCallback(ownerKeyId: string | null) {
+	const state = { stopped: 0, input: null as { server: string; state: string; machineUid: string } | null };
+	const server = {
+		port: 45678,
+		result: new Promise<{ ownerKeyId: string }>(() => {}),
+		waitFor: async () => (ownerKeyId ? { ownerKeyId } : null),
+		stop: () => void state.stopped++,
+	};
+	return { state, start: (input: { server: string; state: string; machineUid: string }) => ((state.input = input), server) };
+}
+
+describe("login por navegador", () => {
+	const common = (h: Awaited<ReturnType<typeof harness>>, extra: Record<string, unknown> = {}) => ({
+		env: baseEnv(),
+		fetcher: h.fetcher,
+		sleep: h.sleep,
+		out: h.out,
+		spawn: noTools,
+		platform: "darwin" as const,
+		...extra,
+	});
+
+	test("abre el navegador con el link correcto y un callback coincidente no pide comparar huellas", async () => {
+		const h = await harness({ browserLogin: true, statuses: ["authorized"] });
+		const cb = fakeCallback(h.owner.publicKeyId);
+		const opened: string[] = [];
+		const keychain = memoryKeychain();
+		const save = keychain.save;
+		keychain.save = async (host, value) => (h.events.push("save"), save(host, value));
+		await runLogin(
+			["--server", TEST_SERVER, "--name", "mi-laptop"],
+			common(h, { keychain, startCallbackServer: cb.start, openBrowser: async (url: string) => (opened.push(url), { ok: true }) }),
+		);
+
+		expect(opened.length).toBe(1);
+		expect(opened[0].startsWith(`${TEST_SERVER}/link#ABCD2345.`)).toBe(true);
+		expect(opened[0].endsWith(`.45678.${cb.state.input!.state}`)).toBe(true);
+		const text = h.lines.join("\n");
+		expect(text).not.toContain("Huella de la clave de tu cuenta");
+		expect(text).toContain("/link#ABCD2345.");
+		expect(text).not.toContain(cb.state.input!.state);
+		expect(h.events).toEqual(["save", "save", "confirm:saved"]);
+		expect(h.lines.some((line) => line === "Máquina vinculada: mi-laptop. 1 item en 2 grupos. Vence el 2027-03-04. Credencial guardada en el llavero del sistema.")).toBe(true);
+		expect(cb.state.stopped).toBe(1);
+	});
+
+	test("--no-browser no abre ni levanta servidor", async () => {
+		const h = await harness({ browserLogin: true });
+		let started = 0;
+		await runLogin(
+			["--server", TEST_SERVER, "--no-browser"],
+			common(h, {
+				keychain: memoryKeychain(),
+				startCallbackServer: () => (started++, fakeCallback(null).start({ server: "", state: "", machineUid: "" })),
+				openBrowser: async () => (started++, { ok: true }),
+			}),
+		);
+		expect(started).toBe(0);
+	});
+
+	test("un server sin browserLogin sigue el flujo con código sin servidor local", async () => {
+		const h = await harness();
+		let started = 0;
+		await runLogin(
+			["--server", TEST_SERVER],
+			common(h, { keychain: memoryKeychain(), startCallbackServer: () => (started++, null as never), openBrowser: async () => (started++, { ok: true }) }),
+		);
+		expect(started).toBe(0);
+		expect(h.confirms).toEqual([]);
+	});
+
+	test("si el navegador no se pudo abrir sigue e imprime el link y el código", async () => {
+		const h = await harness({ browserLogin: true, statuses: ["authorized"] });
+		const cb = fakeCallback(h.owner.publicKeyId);
+		await runLogin(["--server", TEST_SERVER], common(h, { keychain: memoryKeychain(), startCallbackServer: cb.start, openBrowser: async () => ({ ok: false }) }));
+		const text = h.lines.join("\n");
+		expect(text).toContain("No se pudo abrir el navegador");
+		expect(text).toContain("ABCD-2345");
+	});
+
+	test("callback con otro owner: aborted, nada guardado y error de credencial", async () => {
+		const h = await harness({ browserLogin: true, statuses: ["authorized"] });
+		const cb = fakeCallback("A".repeat(22));
+		const keychain = memoryKeychain();
+		const error = await rejection(runLogin(["--server", TEST_SERVER], common(h, { keychain, startCallbackServer: cb.start, openBrowser: async () => ({ ok: true }) })));
+		expect(error.exitCode).toBe(3);
+		expect(error.message).toContain("La clave no coincide: no se vinculó, volvé a correr wolfden login");
+		expect(h.confirms).toEqual(["aborted"]);
+		expect(keychain.store.size).toBe(0);
+		expect(cb.state.stopped).toBe(1);
+	});
+
+	test("sin callback en el plazo muestra la huella del dueño para comparar", async () => {
+		const h = await harness({ browserLogin: true, statuses: ["authorized"] });
+		const cb = fakeCallback(null);
+		await runLogin(
+			["--server", TEST_SERVER],
+			common(h, { keychain: memoryKeychain(), startCallbackServer: cb.start, openBrowser: async () => ({ ok: true }), callbackGraceMs: 5 }),
+		);
+		const text = h.lines.join("\n");
+		expect(text).toContain("Huella de la clave de tu cuenta");
+		expect(text).toContain("Compará esta huella con la de /vault/security");
+		expect(h.confirms).toEqual(["saved"]);
+	});
+
+	test("denied con keyMismatch dice que la clave no coincidió; denied solo, que fue rechazada", async () => {
+		const a = await harness({ statuses: ["denied-key"] });
+		const errorA = await rejection(runLogin(["--server", TEST_SERVER], common(a, { keychain: memoryKeychain() })));
+		expect(errorA.message).toContain("La clave no coincidió en la web");
+		const b = await harness({ statuses: ["denied"] });
+		const errorB = await rejection(runLogin(["--server", TEST_SERVER], common(b, { keychain: memoryKeychain() })));
+		expect(errorB.message).toContain("rechazada");
+	});
+
+	test("una credencial previa avisa y manda su mitad de acceso sólo como Bearer de link/start", async () => {
+		const h = await harness();
+		const previous = (await linkedFixture()).credential;
+		const keychain = memoryKeychain({ "vault.example.com": previous });
+		await runLogin(["--server", TEST_SERVER], common(h, { keychain }));
+		const access = parseCredential(previous)!.access;
+		expect(h.startAuth[0]).toBe(`Bearer ${access}`);
+		const text = h.lines.join("\n");
+		expect(text).toContain("Ya hay una credencial guardada");
+		expect(text).not.toContain(access);
+	});
+
+	test("un fallo al guardar manda aborted y relanza", async () => {
+		const h = await harness({ statuses: ["authorized"] });
+		const keychain = memoryKeychain();
+		keychain.save = async () => {
+			throw new Error("boom");
+		};
+		await rejection(runLogin(["--server", TEST_SERVER], common(h, { keychain })));
+		expect(h.confirms).toEqual(["aborted"]);
+	});
+
+	test("si falla link/confirm borra lo guardado y sale con error 1", async () => {
+		const h = await harness({ statuses: ["authorized"], confirmFails: true });
+		const keychain = memoryKeychain();
+		const error = await rejection(runLogin(["--server", TEST_SERVER], common(h, { keychain })));
+		expect(error.exitCode).toBe(1);
+		expect(keychain.store.size).toBe(0);
+	});
+
+	test("--github con fallo de confirmación avisa que el secret no sirve", async () => {
+		const h = await harness({ statuses: ["authorized"], confirmFails: true });
+		const log: { cmd: string[]; stdin?: string }[] = [];
+		const error = await rejection(runLogin(["--github", "--server", TEST_SERVER], common(h, { keychain: memoryKeychain(), spawn: ghSpawn(log) })));
+		expect(error.exitCode).toBe(1);
+		expect(h.lines.join("\n")).toContain("no sirve");
+	});
+
+	test("keySecret queda en ceros tras el éxito y tras un error", async () => {
+		const secrets: Uint8Array[] = [];
+		const wrap = (real: typeof createLinkMaterial) => async (uid: string) => {
+			const material = await real(uid);
+			secrets.push(material.keySecret);
+			return material;
+		};
+		const ok1 = await harness({ statuses: ["authorized"] });
+		await runLogin(["--server", TEST_SERVER], common(ok1, { keychain: memoryKeychain(), createMaterial: wrap(createLinkMaterial) }));
+		const bad = await harness({ statuses: ["denied"] });
+		await rejection(runLogin(["--server", TEST_SERVER], common(bad, { keychain: memoryKeychain(), createMaterial: wrap(createLinkMaterial) })));
+		expect(secrets.length).toBe(2);
+		for (const secret of secrets) expect(secret.every((byte) => byte === 0)).toBe(true);
+	});
+
+	test("approved (server viejo) no confirma", async () => {
+		const h = await harness({ statuses: ["approved"] });
+		await runLogin(["--server", TEST_SERVER], common(h, { keychain: memoryKeychain() }));
+		expect(h.confirms).toEqual([]);
 	});
 });
