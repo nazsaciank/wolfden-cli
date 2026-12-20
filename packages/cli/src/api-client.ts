@@ -1,6 +1,8 @@
 import { CLIENT_HEADER } from "@wolfden-vault/core/protocol/constants";
 import type {
 	ItemsResult,
+	LinkConfirmBody,
+	LinkConfirmResult,
 	LinkInitResult,
 	LinkStartBody,
 	LinkStartResult,
@@ -42,9 +44,10 @@ export function createApiClient(input: { server: string; bearer?: string; fetche
 	const fetcher: Fetcher = input.fetcher ?? ((url, init) => fetch(url, init));
 	const base = `${input.server.replace(/\/+$/, "")}/api/v1`;
 
-	async function request<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
+	async function request<T>(method: "GET" | "POST", path: string, body?: unknown, bearerOverride?: string): Promise<T> {
 		const headers: Record<string, string> = { [CLIENT_HEADER]: `cli/${CLI_VERSION}`, Accept: "application/json" };
-		if (input.bearer) headers.Authorization = `Bearer ${input.bearer}`;
+		const bearer = bearerOverride ?? input.bearer;
+		if (bearer) headers.Authorization = `Bearer ${bearer}`;
 		if (body !== undefined) headers["Content-Type"] = "application/json";
 
 		let response: Response;
@@ -89,8 +92,9 @@ export function createApiClient(input: { server: string; bearer?: string; fetche
 	return {
 		status: () => request<{ apiVersion: number; minCliVersion: string }>("GET", "/status"),
 		linkInit: () => request<LinkInitResult>("POST", "/link/init"),
-		linkStart: (body: LinkStartBody) => request<LinkStartResult>("POST", "/link/start", body),
+		linkStart: (body: LinkStartBody, replaceBearer?: string) => request<LinkStartResult>("POST", "/link/start", body, replaceBearer),
 		linkStatus: () => request<LinkStatusResult>("GET", "/link/status"),
+		linkConfirm: (body: LinkConfirmBody) => request<LinkConfirmResult>("POST", "/link/confirm", body),
 		exchangeOidc: (body: OidcExchangeBody) => request<OidcExchangeResult>("POST", "/auth/oidc", body),
 		me: () => request<MeResult>("GET", "/me"),
 		items: () => request<ItemsResult>("GET", "/items"),

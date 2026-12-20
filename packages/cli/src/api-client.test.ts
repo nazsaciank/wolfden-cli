@@ -95,3 +95,40 @@ describe("createApiClient", () => {
 		expect(code).toBe("BAD_RESPONSE");
 	});
 });
+
+describe("link/confirm y reemplazo de credencial", () => {
+	test("linkConfirm hace POST con el bearer de la máquina y el cuerpo exacto", async () => {
+		const seen: { url: string; method?: string; auth?: string; body?: unknown }[] = [];
+		const api = createApiClient({
+			server: "https://vault.example.com",
+			bearer: "wfd_acc_nueva",
+			fetcher: async (url, init) => {
+				seen.push({ url, method: init.method, auth: (init.headers as Record<string, string>).Authorization, body: JSON.parse(init.body as string) });
+				return ok({ outcome: "saved", machine: { uid: "M", name: "n", kind: "laptop", expiresAt: "2027-01-01T00:00:00.000Z" }, itemCount: 3, groupCount: 2 });
+			},
+		});
+		const saved = await api.linkConfirm({ outcome: "saved" });
+		expect(saved).toEqual({ outcome: "saved", machine: { uid: "M", name: "n", kind: "laptop", expiresAt: "2027-01-01T00:00:00.000Z" }, itemCount: 3, groupCount: 2 });
+		expect(seen[0]).toEqual({ url: "https://vault.example.com/api/v1/link/confirm", method: "POST", auth: "Bearer wfd_acc_nueva", body: { outcome: "saved" } });
+	});
+
+	test("linkConfirm aborted devuelve el resultado abortado", async () => {
+		const api = createApiClient({ server: "https://vault.example.com", bearer: "x", fetcher: async () => ok({ outcome: "aborted" }) });
+		expect(await api.linkConfirm({ outcome: "aborted" })).toEqual({ outcome: "aborted" });
+	});
+
+	test("linkStart con replaceBearer manda ese Authorization sólo en ese pedido; sin él no manda ninguno", async () => {
+		const auths: (string | undefined)[] = [];
+		const api = createApiClient({
+			server: "https://vault.example.com",
+			fetcher: async (_url, init) => {
+				auths.push((init.headers as Record<string, string>).Authorization);
+				return ok({ machineUid: "M", code: "ABCD-2345", expiresAt: "2099-01-01T00:00:00.000Z" });
+			},
+		});
+		const body = { linkToken: "t" } as never;
+		await api.linkStart(body, "wfd_acc_vieja");
+		await api.linkStart(body);
+		expect(auths).toEqual(["Bearer wfd_acc_vieja", undefined]);
+	});
+});
