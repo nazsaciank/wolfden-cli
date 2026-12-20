@@ -48,6 +48,7 @@ Gestor y runtime: **Bun** (`bun install --frozen-lockfile`). Versiones exactas e
 - `read` y `env` se niegan a escribir en una terminal sin `--reveal` (salida 2, sin tocar la red).
 - `env` escribe un dotenv que `@next/env` y bash leen literalmente, sin expandir `$`. Un valor que no se puede escribir sin alterarlo no se emite (salida 4).
 - `run` resuelve y descifra todo antes de lanzar el hijo, enmascara su stdout y stderr, emite `::add-mask::` por stderr en Actions y saca del entorno del hijo la credencial del propio CLI (`WOLFDEN_KEY`, `WOLFDEN_CREDENTIAL` y toda variable cuyo valor empiece con `wfd_`). No interpreta flags después de `--`.
+- **Login por navegador:** el servidor local del callback escucha sólo en `127.0.0.1` y exige el `Host` exacto. El `state` es de un solo uso y se compara en tiempo constante. El fragmento de la URL no lleva `&`, `=` ni `?` en sus valores. El navegador se abre por argv, sin shell. La terminal confirma recién después de guardar la credencial. Con SSH, Linux sin escritorio, Actions o `--no-browser` se usa el código impreso.
 - Códigos de salida (`EXIT`): 0 ok, 1 error, 2 uso, 3 credencial, 4 referencia o item no entregable, 5 CLI desactualizado.
 
 ## Versionado

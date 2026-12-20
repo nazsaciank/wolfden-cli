@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { CLI_VERSION } from "../packages/cli/src/version.ts";
 import { printSummary, runStep, sh, summaryExitCode, type StepResult } from "./lib/checkpoint";
 
 /**
@@ -10,7 +11,7 @@ import { printSummary, runStep, sh, summaryExitCode, type StepResult } from "./l
  */
 
 const ROOT = process.cwd();
-const EXPECTED_VERSION = "1.1.0";
+const EXPECTED_VERSION = CLI_VERSION;
 /** Como `sh` pero en otro directorio: `bun install` y `bunx` resuelven contra el proyecto de la carpeta actual */
 function shIn(cwd: string, cmd: string[]): Promise<string> {
 	return new Promise((resolve, reject) => {

@@ -27,9 +27,13 @@ Sin Bun (y en Windows) hay binarios en [GitHub Releases](https://github.com/nazs
 wolfden login --server https://tu-vault
 ```
 
-1. El CLI muestra un **código de 8 caracteres** y la **huella de la clave de esta máquina**.
-2. En la web, `/vault/security` > Máquinas > Vincular máquina: escribí el código, comparé la huella con la de la terminal y aprobá (te pide una prueba fresca: passkey o master). Elegís el plazo (30, 90 o 365 días) y los grupos con sus items.
-3. El CLI muestra la **huella de la clave de tu cuenta**: compará con la de `/vault/security`. Si no coincide, revocá la máquina.
+`wolfden login` abre el navegador en la página de autorización de tu vault y, al aprobar ahí, verifica solo la clave de tu cuenta: no hay que comparar nada a mano. La terminal siempre imprime el link y el **código de 8 caracteres**, por si el navegador no abre o querés aprobar desde otro equipo.
+
+1. El CLI muestra el código, el link y la **huella de la clave de esta máquina**.
+2. En la web (se abre sola, o `/vault/security` > Máquinas > Vincular máquina), comprobá la huella y aprobá (te pide una prueba fresca: passkey o master). Elegís el plazo (30, 90 o 365 días) y los grupos con sus items.
+3. Al terminar, la terminal confirma el vínculo y muestra la huella de la clave de tu cuenta. Si el navegador no se usó, compará esa huella con la de `/vault/security`; si no coincide, revocá la máquina.
+
+**Cuándo no abre el navegador:** en una sesión SSH, en Linux sin escritorio, en GitHub Actions o con `--no-browser`. En esos casos se usa el código y el link impresos (la detección es automática). Si esta máquina ya estaba vinculada, `login` te ofrece reemplazar el vínculo.
 
 `wolfden whoami` muestra servidor, máquina, dueño, vencimiento y ambas huellas. Si la clave de tu cuenta cambia, la máquina deja de abrir secrets y hay que volver a vincular. `wolfden logout` borra la credencial de este equipo.
 
@@ -91,11 +95,15 @@ Escribe un dotenv con los valores resueltos, pensado para que `@next/env` y bash
 
 Resuelve y descifra **todo antes de lanzar** el comando: si una referencia falla, no se ejecuta nada (código 4). Después inyecta los valores en el entorno del hijo y **enmascara** como `***` lo que aparezca en su stdout y stderr. El CLI quita del entorno del hijo su propia credencial (`WOLFDEN_CREDENTIAL`, `WOLFDEN_KEY` y cualquier variable con valor `wfd_*`).
 
+Dentro de GitHub Actions, el CLI registra las máscaras del runner (`::add-mask::`) por stderr, así que si redirigís el stderr de `run` a un archivo no se emiten (el runner no las vería y el valor quedaría sólo en tu archivo): el enmascarado propio de stdout y stderr sigue activo. Redirigí a un archivo sólo si es lo que querés.
+
+El código de salida es el del hijo; los errores propios del CLI empiezan con `wolfden:`.
+
 El enmascarado es **best-effort**: un programa que transforma el valor (lo hashea, lo corta, lo recodifica) lo escapa. `--no-mask` lo desactiva. Lo que viene después de `--` es del hijo: el CLI no interpreta sus flags.
 
 ## Códigos de salida
 
-| Código | Significado |
+| Código | Significado (los mensajes propios empiezan con `wolfden:`) |
 | --- | --- |
 | 0 | OK |
 | 1 | Error general (red, servidor, vínculo rechazado o vencido) |
