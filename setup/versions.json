@@ -5,5 +5,12 @@
 		"wolfden-linux-arm64": "75ed6cb357ffe8fb3ef8ff8ad7fe589bc6ea3784c90d5507ac6e25885fbf8192",
 		"wolfden-linux-x64": "ae5de528b533a4588db53dcfbe02b0338847182ee2e64fa2c5d3aecfbc29fd14",
 		"wolfden-windows-x64.exe": "9e4bf2c6ec5561032cedba144de5aac88de3cc75e488b4bf00f4b46ebc60658d"
+	},
+	"1.2.0": {
+		"wolfden-darwin-arm64": "be40a9ad8250b6e4c10d6fbae0c36148977776167b5e2ec444c2cc064ea1dc38",
+		"wolfden-darwin-x64": "f8759370b125c6a6e15888fa4611889a0b7a80de4fe0104a289d660235b0472d",
+		"wolfden-linux-arm64": "25e61f021418a4203905f59ae11ace6bd2b68175f1cc73cac6ef6ad58df57d07",
+		"wolfden-linux-x64": "c98992be133776e4a53b1fbcda6647050b68027994877a4d78b7812cbebefad7",
+		"wolfden-windows-x64.exe": "a5edaa6fe61e2c3d24c2fb0f3b1a89579c0c1fb8bcf06f3aa01aa66da91033ee"
 	}
 }
