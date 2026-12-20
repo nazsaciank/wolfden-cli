@@ -140,13 +140,21 @@ const INTERNAL_IMPORTS: Record<string, string[]> = {
 };
 
 /** Convierte un patrón de `exports` con un único `*` en una regex sobre la ruta relativa a `dist/` */
-function exportTargets(): RegExp[] {
-	const manifest = JSON.parse(readFileSync(join(PACKAGE_ROOT, "package.json"), "utf8")) as { exports: Record<string, { default: string }> };
-	return Object.values(manifest.exports).map((entry) => {
-		const pattern = entry.default.replace(/^\.\/dist\//, "").replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace("*", "[^/]+");
+function targetsOf(defaults: string[]): RegExp[] {
+	return defaults.map((target) => {
+		// en Node el `*` de un subpath pattern también cruza `/`
+		const pattern = target.replace(/^\.\/dist\//, "").replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace("*", ".+");
 		return new RegExp(`^${pattern}$`);
 	});
 }
+
+function exportTargets(): RegExp[] {
+	const manifest = JSON.parse(readFileSync(join(PACKAGE_ROOT, "package.json"), "utf8")) as { exports: Record<string, { default: string }> };
+	return targetsOf(Object.values(manifest.exports).map((entry) => entry.default));
+}
+
+/** Un segmento `internal/` a cualquier profundidad */
+const INTERNAL_SEGMENT = /(^|\/)internal\//;
 
 describe("superficie publicada del paquete", () => {
 	beforeAll(() => {
@@ -158,14 +166,14 @@ describe("superficie publicada del paquete", () => {
 		const targets = exportTargets();
 		const files = walk(DIST).filter((path) => path.endsWith(".js")).map((path) => relative(DIST, path).split("\\").join("/"));
 		expect(files.length).toBeGreaterThan(10);
-		for (const file of files.filter((name) => !name.startsWith("internal/"))) {
+		for (const file of files.filter((name) => !INTERNAL_SEGMENT.test(name))) {
 			expect({ file, reachable: targets.some((regex) => regex.test(file)) }).toEqual({ file, reachable: true });
 		}
 	});
 
 	test("dist/internal no es alcanzable por ninguna entrada de exports", () => {
 		const targets = exportTargets();
-		const internal = walk(DIST).map((path) => relative(DIST, path).split("\\").join("/")).filter((name) => name.startsWith("internal/") && name.endsWith(".js"));
+		const internal = walk(DIST).map((path) => relative(DIST, path).split("\\").join("/")).filter((name) => INTERNAL_SEGMENT.test(name) && name.endsWith(".js"));
 		expect(internal.length).toBeGreaterThan(0);
 		for (const file of internal) expect(targets.some((regex) => regex.test(file))).toBe(false);
 	});
@@ -251,6 +259,13 @@ describe("aislamiento del código fuente", () => {
 });
 
 describe("detectores del guard", () => {
+	test("el * de un subpath pattern cruza carpetas y un internal anidado se detecta", () => {
+		const targets = targetsOf(["./dist/crypto/*"]);
+		expect(targets.some((regex) => regex.test("crypto/internal/x.js"))).toBe(true);
+		expect(INTERNAL_SEGMENT.test("crypto/internal/x.js")).toBe(true);
+		expect(INTERNAL_SEGMENT.test("crypto/seal.js")).toBe(false);
+	});
+
 	test("ven imports, re-exports, alias e import dinámico", () => {
 		const source = parse(`import a from "node:fs"; export { x as y } from "./internal/z.ts"; export * from "./w.ts"; const m = await import("@/x"); require("hash-wasm");`);
 		expect(moduleSpecifiers(source)).toEqual(["node:fs", "./internal/z.ts", "./w.ts", "@/x", "hash-wasm"]);
