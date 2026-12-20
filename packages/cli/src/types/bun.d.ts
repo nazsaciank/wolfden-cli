@@ -21,6 +21,7 @@ declare const Bun: {
 		cmd: string[],
 		options?: { env?: Record<string, string>; stdin?: "inherit" | "pipe" | "ignore"; stdout?: "inherit" | "pipe"; stderr?: "inherit" | "pipe"; cwd?: string },
 	): BunSubprocess;
+	serve(options: { hostname: string; port: number; fetch(request: Request): Response | Promise<Response> }): { port: number | undefined; stop(closeActiveConnections?: boolean): Promise<void> };
 };
 
 interface ImportMeta {
