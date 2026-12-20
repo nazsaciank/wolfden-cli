@@ -33,6 +33,8 @@ wolfden login --server https://tu-vault
 2. En la web (se abre sola, o `/vault/security` > Máquinas > Vincular máquina), comprobá la huella y aprobá (te pide una prueba fresca: passkey o master). Elegís el plazo (30, 90 o 365 días) y los grupos con sus items.
 3. Al terminar, la terminal confirma el vínculo y muestra la huella de la clave de tu cuenta. Si el navegador no se usó, compará esa huella con la de `/vault/security`; si no coincide, revocá la máquina.
 
+Si la confirmación no llega al servidor (sin red, error del servidor o límite de pedidos), el CLI la reintenta durante unos 5 minutos. Si igual no hay respuesta, la credencial nueva queda guardada y te pide revisar `/vault/security` > Máquinas: la máquina pudo quedar vinculada y la anterior, revocada. La credencial nueva sólo se borra, y la anterior sólo vuelve, cuando el servidor contesta que la máquina nueva no quedó activa.
+
 **Cuándo no abre el navegador:** en una sesión SSH, en Linux sin escritorio, en GitHub Actions o con `--no-browser`. En esos casos se usa el código y el link impresos (la detección es automática). Si esta máquina ya estaba vinculada, `login` te ofrece reemplazar el vínculo.
 
 `wolfden whoami` muestra servidor, máquina, dueño, vencimiento y ambas huellas. Si la clave de tu cuenta cambia, la máquina deja de abrir secrets y hay que volver a vincular. `wolfden logout` borra la credencial de este equipo.

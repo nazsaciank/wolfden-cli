@@ -8,6 +8,7 @@ import { generateUserKeyPair, publicKeyId } from "@wolfden-vault/core/crypto/key
 import type { SpawnFn } from "../github.ts";
 import { LAST_LOGIN_KEY } from "../session.ts";
 import { createLinkMaterial } from "../core/machine-keys.ts";
+import { SAVED_RETRY_WINDOW_MS } from "../login/confirm-saved.ts";
 import { TEST_SERVER, baseEnv, linkedFixture, fail, memoryKeychain, ok, rejection } from "../testing/session.ts";
 import { runLogin } from "./login.ts";
 
@@ -22,6 +23,9 @@ type Scenario = {
 	confirmFails?: boolean;
 	startFailures?: number;
 	machineUidOverride?: string;
+	/** Respuesta al intento `n` (desde 1) de `saved`; `undefined` deja la respuesta normal. */
+	onSaved?: (attempt: number) => Response | "network" | undefined;
+	me?: () => Response;
 };
 
 async function harness(scenario: Scenario = {}) {
@@ -35,7 +39,13 @@ async function harness(scenario: Scenario = {}) {
 	const confirms: string[] = [];
 	const startAuth: (string | undefined)[] = [];
 	const events: string[] = [];
+	const meBearers: (string | undefined)[] = [];
+	let savedAttempts = 0;
 	const fetcher = async (url: string, init: RequestInit) => {
+		if (url.endsWith("/me")) {
+			meBearers.push((init.headers as Record<string, string>).Authorization);
+			return scenario.me ? scenario.me() : fail("NOT_FOUND", 404);
+		}
 		if (url.endsWith("/link/init")) {
 			const machineUid = `INITUID${String(++inits).padStart(5, "0")}`;
 			return ok({ machineUid, linkToken: `tok-${machineUid}`, expiresAt: "2099-01-01T00:00:00.000Z", ...(scenario.browserLogin ? { browserLogin: true } : {}) });
@@ -45,6 +55,11 @@ async function harness(scenario: Scenario = {}) {
 			confirms.push(outcome);
 			events.push(`confirm:${outcome}`);
 			if (scenario.confirmFails) return fail("MACHINE_LINK_INVALID", 409);
+			if (outcome === "saved" && scenario.onSaved) {
+				const override = scenario.onSaved(++savedAttempts);
+				if (override === "network") throw new Error("ECONNRESET");
+				if (override) return override;
+			}
 			const last = bodies[bodies.length - 1];
 			return ok(
 				outcome === "saved"
@@ -83,7 +98,20 @@ async function harness(scenario: Scenario = {}) {
 		return ok(result);
 	};
 	const lines: string[] = [];
-	return { owner, bodies, bearers, confirms, startAuth, events, fetcher, lines, out: (line: string) => lines.push(line), sleep: async () => {}, polls: () => polls };
+	return {
+		owner,
+		bodies,
+		bearers,
+		confirms,
+		startAuth,
+		events,
+		meBearers,
+		fetcher,
+		lines,
+		out: (line: string) => lines.push(line),
+		sleep: async () => {},
+		polls: () => polls,
+	};
 }
 
 const ghSpawn =
@@ -494,5 +522,106 @@ describe("login por navegador", () => {
 		const h = await harness({ statuses: ["approved"] });
 		await runLogin(["--server", TEST_SERVER], common(h, { keychain: memoryKeychain() }));
 		expect(h.confirms).toEqual([]);
+	});
+});
+
+describe("confirmación del vínculo (saved)", () => {
+	/** Reloj falso: `sleep` adelanta el tiempo y registra cada espera. */
+	const fakeClock = () => {
+		const clock = { t: 0, sleeps: [] as number[] };
+		return { clock, now: () => clock.t, sleep: async (ms: number) => void (clock.sleeps.push(ms), (clock.t += ms)) };
+	};
+	const run = (h: Awaited<ReturnType<typeof harness>>, keychain: ReturnType<typeof memoryKeychain>, clock = fakeClock()) =>
+		runLogin(["--server", TEST_SERVER, "--name", "mi-laptop"], {
+			env: baseEnv(),
+			keychain,
+			fetcher: h.fetcher,
+			sleep: clock.sleep,
+			now: clock.now,
+			out: h.out,
+			spawn: noTools,
+		});
+
+	test("una respuesta perdida se reintenta y el 200 deja la credencial nueva", async () => {
+		const h = await harness({ statuses: ["authorized"], onSaved: (attempt) => (attempt === 1 ? "network" : undefined) });
+		const keychain = memoryKeychain();
+		await run(h, keychain);
+		expect(h.confirms).toEqual(["saved", "saved"]);
+		expect(parseCredential(keychain.store.get("vault.example.com")!)?.machineUid).toBe(h.bodies[0].machineUid as string);
+		expect(h.lines.some((line) => line.startsWith("Máquina vinculada: mi-laptop. 1 item en 2 grupos."))).toBe(true);
+	});
+
+	test("un 429 espera al menos retryAfterMs antes de reintentar", async () => {
+		const h = await harness({ statuses: ["authorized"], onSaved: (attempt) => (attempt === 1 ? fail("RATE_LIMITED", 429, { retryAfterMs: 7_000 }) : undefined) });
+		const clock = fakeClock();
+		await run(h, memoryKeychain(), clock);
+		expect(h.confirms).toEqual(["saved", "saved"]);
+		expect(clock.clock.sleeps.length).toBe(1);
+		expect(clock.clock.sleeps[0] >= 7_000).toBe(true);
+	});
+
+	test("5xx hasta agotar los reintentos: conserva la credencial nueva, no manda aborted y pide revisar /vault/security", async () => {
+		const h = await harness({ statuses: ["authorized"], onSaved: () => fail("INTERNAL_SERVER_ERROR", 500) });
+		const previous = (await linkedFixture()).credential;
+		const keychain = memoryKeychain({ "vault.example.com": previous, [LAST_LOGIN_KEY]: previous });
+		const clock = fakeClock();
+		const error = await rejection(run(h, keychain, clock));
+		expect(error.exitCode).toBe(1);
+		expect(error.message).toContain("/vault/security > Máquinas");
+		expect(h.confirms.length > 2).toBe(true);
+		expect(h.confirms.every((outcome) => outcome === "saved")).toBe(true);
+		expect(clock.clock.t <= SAVED_RETRY_WINDOW_MS).toBe(true);
+		const kept = keychain.store.get("vault.example.com")!;
+		expect(kept === previous).toBe(false);
+		expect(parseCredential(kept)?.machineUid).toBe(h.bodies[0].machineUid as string);
+		expect(keychain.store.get(LAST_LOGIN_KEY)).toBe(kept);
+		expect(h.meBearers.length).toBe(0);
+	});
+
+	test("409 MACHINE_LINK_INVALID es definitivo: borra la nueva y devuelve la anterior sin consultarla", async () => {
+		const h = await harness({ statuses: ["authorized"], onSaved: () => fail("MACHINE_LINK_INVALID", 409) });
+		const previous = (await linkedFixture()).credential;
+		const keychain = memoryKeychain({ "vault.example.com": previous, [LAST_LOGIN_KEY]: previous });
+		const error = await rejection(run(h, keychain));
+		expect(error.exitCode).toBe(1);
+		expect(h.confirms).toEqual(["saved"]);
+		expect(keychain.store.get("vault.example.com")).toBe(previous);
+		expect(keychain.store.get(LAST_LOGIN_KEY)).toBe(previous);
+		expect(h.lines.join("\n")).toContain("Se restauró la credencial anterior");
+		expect(h.meBearers.length).toBe(0);
+	});
+
+	test("401 MACHINE_REVOKED deshace y comprueba la anterior con /me: si fue revocada pide volver a vincular", async () => {
+		const h = await harness({ statuses: ["authorized"], onSaved: () => fail("MACHINE_REVOKED", 401), me: () => fail("MACHINE_REVOKED", 401) });
+		const previous = (await linkedFixture()).credential;
+		const keychain = memoryKeychain({ "vault.example.com": previous });
+		const error = await rejection(run(h, keychain));
+		expect(error.exitCode).toBe(1);
+		expect(error.message).toContain("volvé a correr `wolfden login`");
+		expect(h.confirms).toEqual(["saved"]);
+		expect(keychain.store.get("vault.example.com")).toBe(previous);
+		expect(keychain.store.has(LAST_LOGIN_KEY)).toBe(false);
+		expect(h.meBearers).toEqual([`Bearer ${parseCredential(previous)!.access}`]);
+		expect(h.lines.join("\n")).toContain("La credencial anterior ya no sirve");
+	});
+
+	test("401 MACHINE_AUTH_INVALID sin credencial anterior deja el llavero vacío", async () => {
+		const h = await harness({ statuses: ["authorized"], onSaved: () => fail("MACHINE_AUTH_INVALID", 401) });
+		const keychain = memoryKeychain();
+		const error = await rejection(run(h, keychain));
+		expect(error.exitCode).toBe(1);
+		expect(keychain.store.size).toBe(0);
+		expect(h.meBearers.length).toBe(0);
+	});
+
+	test("426: corta sin reintentar, pide actualizar y conserva la credencial nueva", async () => {
+		const h = await harness({ statuses: ["authorized"], onSaved: () => fail("CLI_OUTDATED", 426, { minVersion: "1.3.0" }) });
+		const keychain = memoryKeychain();
+		const error = await rejection(run(h, keychain));
+		expect(error.exitCode).toBe(5);
+		expect(error.message).toContain("1.3.0");
+		expect(h.confirms).toEqual(["saved"]);
+		expect(parseCredential(keychain.store.get("vault.example.com")!)?.machineUid).toBe(h.bodies[0].machineUid as string);
+		expect(h.lines.join("\n")).toContain("/vault/security > Máquinas");
 	});
 });

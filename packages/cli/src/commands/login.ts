@@ -19,6 +19,7 @@ import { startCallbackServer, type CallbackServer } from "../login/callback-serv
 import { shouldUseBrowser } from "../login/environment.ts";
 import { buildLinkUrl, buildPrintedLinkUrl, generateState } from "../login/link-url.ts";
 import { openBrowser } from "../login/open-browser.ts";
+import { confirmSaved, type Clock } from "../login/confirm-saved.ts";
 
 export const CI_SECRET_NAME = "WOLFDEN_KEY";
 /** Errores de red seguidos que el sondeo tolera antes de cortar: uno suelto no desperdicia el código. */
@@ -220,6 +221,8 @@ export async function runLogin(args: string[], deps: LoginDeps = {}): Promise<vo
 					api: poller,
 					callbackServer,
 					graceMs: deps.callbackGraceMs ?? CALLBACK_GRACE_MS,
+					clock: { now, sleep },
+					fetcher: deps.fetcher,
 				});
 				return;
 			}
@@ -241,9 +244,41 @@ type FinishContext = {
 	api: ApiClient;
 	callbackServer: CallbackServer | null;
 	graceMs: number;
+	clock: Clock;
+	fetcher?: Fetcher;
 };
 
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
+
+async function loadSlot(keychain: Keychain, slot: string): Promise<string | null> {
+	const loaded = await keychain.load(slot).catch(() => null);
+	return loaded?.ok ? loaded.value : null;
+}
+
+async function restoreSlot(keychain: Keychain, slot: string, value: string | null): Promise<void> {
+	await (value ? keychain.save(slot, value) : keychain.remove(slot)).catch(() => undefined);
+}
+
+const unresolvedNotice = (location: string) =>
+	`La credencial nueva quedó en ${location}: revisá /vault/security > Máquinas.\nSi la máquina no aparece activa, volvé a correr \`wolfden login\` y revocá desde ahí la anterior si sigue activa.`;
+
+/** Avisa que volvió la credencial anterior. Si la máquina nueva llegó a activarse pudo revocar la anterior, así que se comprueba con `/me`. */
+async function reportRestored(previous: NonNullable<ReturnType<typeof parseCredential>>, verify: boolean, context: FinishContext): Promise<void> {
+	if (!verify) {
+		context.out("Se restauró la credencial anterior de este servidor.");
+		return;
+	}
+	try {
+		await createApiClient({ server: normalizeServer(previous.server), bearer: previous.access, fetcher: context.fetcher }).me();
+		context.out("Se restauró la credencial anterior de este servidor.");
+	} catch (error) {
+		if (error instanceof ApiError && (error.code === "MACHINE_REVOKED" || error.code === "MACHINE_AUTH_INVALID" || error.code === "MACHINE_EXPIRED")) {
+			context.out("La credencial anterior ya no sirve: el servidor la rechaza.");
+			return;
+		}
+		context.out("Se restauró la credencial anterior, pero no se pudo comprobar si sigue vigente.\nProbala con `wolfden whoami`.");
+	}
+}
 
 async function finish(result: LinkStatusGranted, material: LinkMaterial, context: FinishContext): Promise<void> {
 	const { out, api } = context;
@@ -287,6 +322,7 @@ async function finish(result: LinkStatusGranted, material: LinkMaterial, context
 	let location: string;
 	let undo: () => Promise<void> = async () => {};
 	let undoNotice = "";
+	let previous: ReturnType<typeof parseCredential> = null;
 	try {
 		if (context.github) {
 			// La mitad de acceso se descarta: el job de CI entra siempre por OIDC.
@@ -310,12 +346,16 @@ async function finish(result: LinkStatusGranted, material: LinkMaterial, context
 				key: keyHalf,
 			});
 			const host = serverHost(context.server);
+			// Lo que había antes se recuerda para devolverlo si el server contesta que la máquina nueva no quedó activa.
+			const previousHost = await loadSlot(context.keychain, host);
+			const previousLast = await loadSlot(context.keychain, LAST_LOGIN_KEY);
 			const saved = await context.keychain.save(host, credential);
 			if (saved.ok) {
 				location = "el llavero del sistema";
+				previous = previousHost ? parseCredential(previousHost) : null;
 				undo = async () => {
-					await context.keychain.remove(host).catch(() => undefined);
-					await context.keychain.remove(LAST_LOGIN_KEY).catch(() => undefined);
+					await restoreSlot(context.keychain, host, previousHost);
+					await restoreSlot(context.keychain, LAST_LOGIN_KEY, previousLast);
 				};
 				// Sin el puntero `@last` la credencial igual está guardada para su host: sólo hace falta decir cuál usar.
 				const pointer = await context.keychain.save(LAST_LOGIN_KEY, credential);
@@ -335,15 +375,20 @@ async function finish(result: LinkStatusGranted, material: LinkMaterial, context
 
 	let confirmed: Extract<LinkConfirmResult, { outcome: "saved" }> | null = null;
 	if (authorized) {
-		try {
-			const answer = await api.linkConfirm({ outcome: "saved" });
-			if (answer.outcome !== "saved") throw new Error("not saved");
-			confirmed = answer;
-		} catch {
+		// Hasta una respuesta definitiva no se borra la credencial nueva ni se devuelve la anterior: la activación pudo revocar la anterior.
+		const confirmation = await confirmSaved(api, context.clock);
+		if (confirmation.kind === "undo") {
 			await undo();
 			if (undoNotice) out(undoNotice);
-			throw new CliError("No se pudo confirmar el vínculo en el servidor.\nNo se guardó nada: volvé a correr `wolfden login`.", EXIT.error);
+			if (previous) await reportRestored(previous, confirmation.verifyPrevious, context);
+			throw new CliError("El servidor no aceptó el vínculo.\nLa máquina nueva no quedó vinculada: volvé a correr `wolfden login`.", EXIT.error);
 		}
+		if (confirmation.kind === "outdated") {
+			out(unresolvedNotice(location));
+			throw describeApiError(confirmation.error);
+		}
+		if (confirmation.kind === "unresolved") throw new CliError(`No se pudo confirmar el vínculo con el servidor.\n${unresolvedNotice(location)}`, EXIT.error);
+		confirmed = confirmation.result;
 	}
 
 	const machine = confirmed?.machine ?? result.machine;
