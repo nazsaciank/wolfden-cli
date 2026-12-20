@@ -3,7 +3,7 @@ import { parseArgs } from "node:util";
 import { LINK_CODE_TTL_MS, LINK_POLL_INTERVAL_MS, MACHINE_NAME_MAX } from "@wolfden-vault/core/protocol/constants";
 import { formatCredential, formatKeyHalf, parseCredential } from "@wolfden-vault/core/protocol/credential";
 import type { LinkMaterial } from "../core/machine-keys.ts";
-import type { LinkStartBody, LinkStartResult } from "@wolfden-vault/core/protocol/api";
+import type { LinkStartBody, LinkStartResult, LinkStatusGranted } from "@wolfden-vault/core/protocol/api";
 import { fromBase64Url } from "@wolfden-vault/core/crypto/encoding";
 import { fingerprint, publicKeyId } from "@wolfden-vault/core/crypto/keypair";
 import { ApiError, createApiClient, type Fetcher } from "../api-client.ts";
@@ -179,7 +179,7 @@ export async function runLogin(args: string[], deps: LoginDeps = {}): Promise<vo
 }
 
 async function finish(
-	result: Extract<Awaited<ReturnType<ReturnType<typeof createApiClient>["linkStatus"]>>, { status: "approved" }>,
+	result: LinkStatusGranted,
 	material: LinkMaterial,
 	context: { server: string; github?: { repository: string }; keychain: Keychain; spawn: SpawnFn; out: (line: string) => void },
 ): Promise<void> {

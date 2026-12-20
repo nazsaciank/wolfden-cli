@@ -30,18 +30,31 @@ export const LinkStartBody = z
 	.strict();
 export type LinkStartBody = z.input<typeof LinkStartBody>;
 
-export type LinkInitResult = { machineUid: string; linkToken: string; expiresAt: string };
+/** `browserLogin` ausente: el server no soporta el login por navegador y el CLI usa el flujo con código */
+export type LinkInitResult = { machineUid: string; linkToken: string; expiresAt: string; browserLogin?: boolean };
 
 export type LinkStartResult = { machineUid: string; code: string; expiresAt: string };
 
-/** Contrato ÚNICO del estado del vínculo: discriminante `status`, y `approved` lleva siempre `machine` y `owner`. */
+/**
+ * Contrato ÚNICO del estado del vínculo: discriminante `status`. `authorized` = el dueño autorizó y la máquina espera que la terminal confirme;
+ * `approved` = ya activa (server o CLI anterior). Los dos llevan `machine` y `owner`.
+ */
 export type LinkStatusResult =
-	| { status: "pending" | "denied" | "expired" }
+	| { status: "pending" | "expired" }
+	| { status: "denied"; reason?: "keyMismatch" }
 	| {
-			status: "approved";
+			status: "approved" | "authorized";
 			machine: { uid: string; name: string; kind: MachineKind; expiresAt: string };
 			owner: { uid: string; name: string; publicKey: string; publicKeyId: string };
 	  };
+export type LinkStatusGranted = Extract<LinkStatusResult, { status: "approved" | "authorized" }>;
+
+export const LinkConfirmBody = z.object({ outcome: z.enum(["saved", "aborted"], "machines.confirm.invalid") }).strict();
+export type LinkConfirmBody = z.input<typeof LinkConfirmBody>;
+
+export type LinkConfirmResult =
+	| { outcome: "saved"; machine: { uid: string; name: string; kind: MachineKind; expiresAt: string }; itemCount: number; groupCount: number }
+	| { outcome: "aborted" };
 
 export const OidcExchangeBody = z
 	.object({
