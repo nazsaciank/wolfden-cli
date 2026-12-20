@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { fakeSession, memoryWriter, type FakeItem } from "../testing/fetch-secrets.ts";
+import { fakeSession, type FakeItem } from "../fake-session.test-utils.ts";
+import { memoryWriter } from "../testing/fetch-secrets.ts";
 import { fetchSecrets, formatFailures } from "../fetch-secrets.ts";
 import { parseReference } from "../core/reference.ts";
 import { runLs } from "./ls.ts";

@@ -7,7 +7,6 @@ import ts from "typescript";
 const SRC = import.meta.dir;
 const PACKAGE_ROOT = join(SRC, "..");
 const REPO_ROOT = join(PACKAGE_ROOT, "..", "..");
-const TESTING_DIR = join(SRC, "testing");
 
 const FORBIDDEN_CRYPTO = new Set(["argon2", "kdf", "vault-key", "recovery-code", "prf"]);
 const SEALING = new Set(["sealItemKey", "sealItemKeyForPeer", "sealToPublicKey", "sealAuthenticated"]);
@@ -95,14 +94,13 @@ describe("superficie del CLI", () => {
 	test("sólo importa relativos, node:*, zod y core/{crypto,protocol} sin Argon2, KDF ni llaves de vault", () => {
 		for (const file of files) {
 			for (const specifier of specifiers(parseFile(file))) {
-				expect(allowed(specifier) || (file.startsWith(TESTING_DIR) && specifier === "@wolfden-vault/core/seal"), `${rel(file)} importa ${specifier}`).toBe(true);
+				expect(allowed(specifier), `${rel(file)} importa ${specifier}`).toBe(true);
 			}
 		}
 	});
 
-	test("nunca importa @wolfden-vault/core/seal ni sella copias (sólo el soporte de pruebas de src/testing/ arma copias selladas)", () => {
+	test("nunca importa @wolfden-vault/core/seal ni sella copias", () => {
 		for (const file of files) {
-			if (file.startsWith(TESTING_DIR)) continue;
 			const source = parseFile(file);
 			expect(specifiers(source).some((s) => isCoreSubpath(s, "seal")), `${rel(file)} importa core/seal: el CLI abre copias y nunca sella`).toBe(false);
 			expect(identifiers(source, SEALING), `${rel(file)} referencia sellado`).toEqual([]);
