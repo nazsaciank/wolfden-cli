@@ -10,7 +10,7 @@ import { runLogout } from "./commands/logout.ts";
 import { runWhoami } from "./commands/whoami.ts";
 import { sanitizeTerminalText } from "./core/sanitize.ts";
 import { readCliEnv } from "./env.ts";
-import { EXIT } from "./messages.ts";
+import { EXIT, MESSAGES } from "./messages.ts";
 import { describeApiError } from "./session.ts";
 import { ApiError } from "./api-client.ts";
 import { CLI_VERSION } from "./version.ts";
@@ -25,6 +25,7 @@ Comandos:
   read <ref> [--reveal]   Imprime un secret (en terminal pide --reveal)
   env [--file f] [--reveal]   Escribe un dotenv con los valores de .env.wolfden
   run [--file f] [--no-mask] -- cmd   Ejecuta cmd con los secrets en su entorno (enmascarados)
+                     Sale con el código del comando; los errores propios del CLI llevan el prefijo "wolfden:"
   version            Muestra la versión
   help               Muestra esta ayuda`;
 
@@ -72,13 +73,13 @@ export async function main(argv: string[]): Promise<number> {
 			case "run":
 				return await runRun(restArgs, readDeps());
 			default:
-				console.error(`Comando desconocido: ${sanitizeTerminalText(command, 40)}\n\n${HELP}`);
+				console.error(`${MESSAGES.ownError(`comando desconocido: ${sanitizeTerminalText(command, 40)}`)}\n\n${HELP}`);
 				return EXIT.usage;
 		}
 	} catch (error) {
 		const failure = error instanceof ApiError ? describeApiError(error) : error;
 		if (failure instanceof CliError) {
-			console.error(failure.message);
+			console.error(MESSAGES.ownError(failure.message));
 			return failure.exitCode;
 		}
 		console.error("Error inesperado.");

@@ -1,3 +1,4 @@
+import { fstatSync } from "node:fs";
 import { CliError } from "../cli-error.ts";
 import { emitRunnerMasks } from "../core/actions-mask.ts";
 import { createMasker } from "../core/mask.ts";
@@ -19,6 +20,16 @@ export type RunDeps = ReadCommandDeps & {
 	onSignal?: SignalSubscribe;
 	/** Hay una terminal de control: Ctrl-C y Ctrl-\ ya le llegan al hijo por el grupo de procesos. */
 	interactive?: boolean;
+	/** stderr está redirigido a un archivo regular: ahí el runner no aplica `::add-mask::` y los secrets quedarían a la vista. */
+	stderrIsFile?: () => boolean;
+};
+
+const defaultStderrIsFile = () => {
+	try {
+		return fstatSync(2).isFile();
+	} catch {
+		return false;
+	}
 };
 
 const defaultSpawn: RunSpawn = (cmd, options) => Bun.spawn(cmd, options);
@@ -72,7 +83,6 @@ export async function writeChunk(target: DrainableWriter, chunk: Uint8Array): Pr
 /** Tiempo sin datos nuevos tras el cual se emite lo retenido que no llegó a completar un secret. */
 export const MASK_IDLE_MS = 100;
 
-
 /** Copia cada chunk de `stream` por un masker hacia `target`; con el stream en silencio emite lo retenido y al terminar vacía el resto. */
 export async function pump(stream: ReadableStream<Uint8Array> | null | undefined, secrets: string[], target: DrainableWriter, idleMs: number = MASK_IDLE_MS): Promise<void> {
 	if (!stream) return;
@@ -119,7 +129,7 @@ export async function runRun(args: string[], deps: RunDeps): Promise<number> {
 	const results = refs.length > 0 ? await fetchSecrets(await getSession(deps), refs) : [];
 	const failures = formatFailures(results);
 	if (failures.length > 0) {
-		deps.stderr.write(`${failures.join("\n")}\n`);
+		deps.stderr.write(`${failures.join("\n")}\n${MESSAGES.ownError(MESSAGES.referencesFailed(failures.length))}\n`);
 		return EXIT.reference;
 	}
 
@@ -128,7 +138,7 @@ export async function runRun(args: string[], deps: RunDeps): Promise<number> {
 	const withNul = Object.keys(values).filter((key) => values?.[key].includes("\0"));
 	if (withNul.length > 0) {
 		values = null;
-		deps.stderr.write(`${withNul.map((key) => `${sanitizeTerminalText(key, 80)} → ${MESSAGES.nulInValue}`).join("\n")}\n`);
+		deps.stderr.write(`${withNul.map((key) => `${sanitizeTerminalText(key, 80)} → ${MESSAGES.nulInValue}`).join("\n")}\n${MESSAGES.ownError(MESSAGES.nulInValue)}\n`);
 		return EXIT.reference;
 	}
 	const revealed = results.flatMap((result) => (result.ok ? [result.value] : []));
@@ -137,7 +147,10 @@ export async function runRun(args: string[], deps: RunDeps): Promise<number> {
 
 	// en Actions cada valor entregado se registra como máscara del runner antes de lanzar, por stderr y nunca mezclado con la salida del hijo.
 	// La credencial heredada no: GitHub ya enmascara `secrets.WOLFDEN_KEY` y escribirla en claro dejaría la mitad de llave en un stderr redirigido.
-	if (deps.githubActions ?? readCliEnv().githubActions) emitRunnerMasks(revealed, deps.stderr);
+	if (deps.githubActions ?? readCliEnv().githubActions) {
+		if ((deps.stderrIsFile ?? defaultStderrIsFile)()) deps.stderr.write(`${MESSAGES.stderrToFile}\n`);
+		else emitRunnerMasks(revealed, deps.stderr);
+	}
 	if (noMask) deps.stderr.write(`${MESSAGES.noMaskWarning}\n`);
 
 	const stream = noMask ? "inherit" : "pipe";
@@ -146,7 +159,7 @@ export async function runRun(args: string[], deps: RunDeps): Promise<number> {
 		child = (deps.spawn ?? defaultSpawn)(command, { env: { ...inherited.safe, ...values }, stdin: "inherit", stdout: stream, stderr: stream });
 	} catch {
 		values = null;
-		deps.stderr.write(`No se pudo ejecutar ${sanitizeTerminalText(command[0], 120)}.\nRevisá que el comando exista y sea ejecutable.\n`);
+		deps.stderr.write(`${MESSAGES.ownError(`no se pudo ejecutar ${sanitizeTerminalText(command[0], 120)}`)}\nRevisá que el comando exista y sea ejecutable.\n`);
 		return EXIT.error;
 	}
 	values = null;

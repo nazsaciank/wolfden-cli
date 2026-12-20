@@ -104,6 +104,42 @@ describe("run", () => {
 		expect(out.text()).toBe("salida del hijo\n");
 	});
 
+	test("en Actions con stderr a un archivo no emite ::add-mask:: y avisa; el hijo corre igual", async () => {
+		const { deps, err } = await setup("M=wolfden://Prod/Multi", { githubActions: true, stderrIsFile: () => true });
+		const child = fakeSpawn({ code: 0 });
+		expect(await runRun(["--", "app"], { ...deps, spawn: child.spawn })).toBe(0);
+		expect(child.calls.length).toBe(1);
+		expect(err.text()).not.toContain("::add-mask::");
+		expect(err.text()).toContain("stderr va a un archivo");
+	});
+
+	test("en Actions con stderr que no es archivo emite ::add-mask:: como siempre", async () => {
+		const { deps, err } = await setup("DB=wolfden://Prod/DB", { githubActions: true, stderrIsFile: () => false });
+		await runRun(["--", "app"], { ...deps, spawn: fakeSpawn({ code: 0 }).spawn });
+		expect(err.text()).toBe(`::add-mask::${SECRET}\n`);
+	});
+
+	test("fuera de Actions no avisa ni emite máscaras aunque stderr sea un archivo", async () => {
+		const { deps, err } = await setup("DB=wolfden://Prod/DB", { stderrIsFile: () => true });
+		await runRun(["--", "app"], { ...deps, spawn: fakeSpawn({ code: 0 }).spawn });
+		expect(err.text()).toBe("");
+	});
+
+	test("un error propio anuncia `wolfden:` y el código del hijo no agrega nada", async () => {
+		const failed = await setup("C=wolfden://Prod/Nope");
+		expect(await runRun(["--", "x"], { ...failed.deps, spawn: fakeSpawn({ code: 0 }).spawn })).toBe(4);
+		expect(
+			failed.err
+				.text()
+				.split("\n")
+				.some((line) => line.startsWith("wolfden: ")),
+		).toBe(true);
+
+		const ok = await setup("PLAIN=hola");
+		expect(await runRun(["--", "x"], { ...ok.deps, spawn: fakeSpawn({ code: 3 }).spawn })).toBe(3);
+		expect(ok.err.text()).not.toContain("wolfden:");
+	});
+
 	function signalHarness() {
 		const handlers = new Map<string, () => void>();
 		const onSignal = (signal: RunSignal, handler: () => void) => {

@@ -45,6 +45,35 @@ describe("main", () => {
 	}, 20_000);
 });
 
+describe("errores propios", () => {
+	async function stderrOf(args: string[]): Promise<{ code: number; text: string }> {
+		const env: Record<string, string> = {};
+		for (const [key, value] of Object.entries(process.env)) if (typeof value === "string" && key !== "GITHUB_ACTIONS") env[key] = value;
+		const child = Bun.spawn([process.execPath, MAIN, ...args], { env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+		const [text, code] = await Promise.all([new Response(child.stderr).text(), child.exited]);
+		return { code, text };
+	}
+
+	test("un comando inexistente anuncia `wolfden:` y sale 1/2 según corresponda", async () => {
+		const result = await stderrOf(["nada"]);
+		expect(result.text.startsWith("wolfden: ")).toBe(true);
+		expect(result.code).toBe(2);
+	});
+
+	test("run sin comando (error de uso) anuncia `wolfden:`", async () => {
+		const result = await stderrOf(["run"]);
+		expect(result.text.startsWith("wolfden: ")).toBe(true);
+		expect(result.code).toBe(2);
+	});
+
+	test("la ayuda explica el código de salida de run", async () => {
+		const child = Bun.spawn([process.execPath, MAIN, "run", "--help"], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+		const text = await new Response(child.stdout).text();
+		expect(text).toContain("código del comando");
+		expect(text).toContain("wolfden:");
+	});
+});
+
 describe("writeChunk", () => {
 	test("si write devuelve false espera drain antes de seguir", async () => {
 		let drain: () => void = () => {};

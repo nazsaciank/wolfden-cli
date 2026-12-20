@@ -26,5 +26,8 @@ export const MESSAGES = {
 	notRepresentable: "no se puede escribir en un .env sin alterarlo; usá `wolfden run`",
 	nulInValue: "el valor tiene un carácter NUL y no se puede pasar por el entorno sin truncarlo",
 	credentialInChildEnv: (key: string) => `${key} es la credencial del CLI y no se puede inyectar al comando.\nQuitala del archivo de referencias.`,
+	stderrToFile: "stderr va a un archivo: el runner no va a tapar los secrets en el log",
+	ownError: (reason: string) => `wolfden: ${reason}`,
+	referencesFailed: (count: number) => (count === 1 ? "no se pudo resolver 1 referencia" : `no se pudieron resolver ${count} referencias`),
 	noMaskWarning: "Aviso: --no-mask desactiva el enmascarado; los secrets pueden quedar en la salida del comando.",
 } as const;
