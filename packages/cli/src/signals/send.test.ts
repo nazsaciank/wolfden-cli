@@ -72,6 +72,14 @@ describe("sendWebhook", () => {
 		expect(hook.reason).toBe("guard_scheme");
 		expect(received).toHaveLength(0);
 	});
+	test("revalida en cada reintento (DNS rebinding)", async () => {
+		const { fetcher, received } = createFakeWebhookFetcher({ secret, responses: [500, 200] });
+		let calls = 0;
+		const rebinding = async () => (++calls === 1 ? ["76.76.21.21"] : ["10.0.0.5"]);
+		const outcome = await sendWebhook({ ...webhook(), fetcher, resolver: rebinding, sleep: async () => undefined });
+		expect(outcome).toEqual({ status: "failed", reason: "guard_address", attempts: 1 });
+		expect(received).toHaveLength(1);
+	});
 	test("el resultado no contiene URL ni secreto", async () => {
 		const { fetcher } = createFakeWebhookFetcher({ secret, responses: [404] });
 		const text = JSON.stringify(await sendWebhook({ ...webhook(), fetcher }));

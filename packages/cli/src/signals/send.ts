@@ -40,12 +40,12 @@ async function attemptOnce(fetcher: Fetcher, url: string, init: RequestInit): Pr
 }
 
 async function deliver(input: { url: string; resolver?: Resolver; sleep?: Sleep; fetcher: Fetcher; build: () => Promise<RequestInit> }): Promise<SignalOutcome> {
-	const guard = await assertSafeSignalUrl(input.url, input.resolver ? { resolver: input.resolver } : {});
-	if (!guard.ok) return { status: "failed", reason: `guard_${guard.reason}`, attempts: 0 };
-
 	const sleep = input.sleep ?? defaultSleep;
 	let attempts = 0;
 	for (;;) {
+		// Se revalida en cada intento: entre reintentos el DNS pudo cambiar. El fetcher no deja fijar la dirección, así que este es el mínimo posible.
+		const guard = await assertSafeSignalUrl(input.url, input.resolver ? { resolver: input.resolver } : {});
+		if (!guard.ok) return { status: "failed", reason: `guard_${guard.reason}`, attempts };
 		attempts += 1;
 		const result = await attemptOnce(input.fetcher, guard.url.toString(), await input.build());
 		if (result.kind === "ok") return { status: "ok", attempts };

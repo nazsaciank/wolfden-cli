@@ -25,6 +25,8 @@ function isBlockedIpv4(octets: number[]): boolean {
 	if (a === 169 && b === 254) return true;
 	if (a === 172 && b >= 16 && b <= 31) return true;
 	if (a === 192 && b === 168) return true;
+	if (a === 192 && b === 0 && octets[2] === 0) return true;
+	if (a === 198 && (b === 18 || b === 19)) return true;
 	return a >= 224;
 }
 
@@ -65,19 +67,18 @@ export function isBlockedAddress(ip: string): boolean {
 	if (v4) return isBlockedIpv4(v4);
 	const groups = parseIpv6(ip);
 	if (!groups) return true;
-	if (groups.every((group) => group === 0)) return true;
 	const first = groups[0] as number;
-	if (groups.slice(0, 7).every((group) => group === 0) && groups[7] === 1) return true;
-	if ((first & 0xfe00) === 0xfc00) return true;
-	if ((first & 0xffc0) === 0xfe80) return true;
-	if ((first & 0xff00) === 0xff00) return true;
 	const mapped = groups.slice(0, 5).every((group) => group === 0) && groups[5] === 0xffff;
-	const compatible = groups.slice(0, 6).every((group) => group === 0);
-	if (mapped || compatible) {
+	const nat64 = first === 0x64 && groups[1] === 0xff9b && groups.slice(2, 6).every((group) => group === 0);
+	if (mapped || nat64) {
 		const hi = groups[6] as number;
 		const lo = groups[7] as number;
 		return isBlockedIpv4([hi >> 8, hi & 0xff, lo >> 8, lo & 0xff]);
 	}
+	// Lista de permitidos: sólo unicast global 2000::/3, salvo 6to4 (2002::/16) y Teredo (2001::/32), que embeben un IPv4 arbitrario.
+	if ((first & 0xe000) !== 0x2000) return true;
+	if (first === 0x2002) return true;
+	if (first === 0x2001 && groups[1] === 0) return true;
 	return false;
 }
 
