@@ -107,3 +107,6 @@ export type RevealFailure = { ok: false; itemUid: string; code: string; message:
 export type RevealResult = { items: (RevealedItem | RevealFailure)[] };
 
 export type ApiErrorBody = { ok: false; error: { code: string; message: string; minVersion?: string; retryAfterMs?: number } };
+
+/** `runs` y `runsMinCliVersion` ausentes: el server no soporta corridas de escritura */
+export type StatusResult = { apiVersion: number; minCliVersion: string; runs?: boolean; runsMinCliVersion?: string };
