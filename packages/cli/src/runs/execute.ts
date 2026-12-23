@@ -164,6 +164,7 @@ export async function executeRun(session: CliSession, plan: RunPlan, deps: Execu
 			identity: session.identity,
 			run: { uid: runUid, runKeyId: run.runKeyId, privateKey: run.privateKey, publicKeyRaw: run.publicKeyRaw },
 			expected: { itemUid: plan.itemUid, adminItemUid: config.adminItemUid, signals: config.signals },
+			promoted: stepStatus(state.steps, "promote") === "ok",
 			approval: { kind: plan.kind, dryRun: plan.dryRun, restoreRevision: plan.restoreRevision ?? null },
 			material,
 			// Lo que el server entrega depende de los pasos: sin aplicar hace falta la credencial de admin, y sólo las señales que siguen pendientes.

@@ -228,6 +228,16 @@ describe("openRunMaterial", () => {
 			}
 		});
 
+		test("pendiente con otra versión que base + 1, o item con otra versión que la esperada, falla cerrado", async () => {
+			const { input, fx } = await setup();
+			fx.material.pending = fx.material.pending && { ...fx.material.pending, newVersion: 5 };
+			const error = await rejection(openRunMaterial(input()));
+			expect(error.message).toBe(MESSAGES.materialInconsistent);
+			const other = await setup();
+			const promoted = await rejection(openRunMaterial({ ...other.input(), promoted: true }));
+			expect(promoted.message).toBe(MESSAGES.materialInconsistent);
+		});
+
 		test("la restauración aprobada con su revisión abre", async () => {
 			const { input } = await setup({ approved: { kind: "restore", restoreRevision: 3 } });
 			const opened = await openRunMaterial({ ...input(), approval: { kind: "restore", dryRun: false, restoreRevision: 3 } });

@@ -333,6 +333,24 @@ describe("executeRun", () => {
 			});
 		}
 
+		const versionCases: [string, NonNullable<FakeRunOptions["seed"]> | undefined, NonNullable<FakeRunOptions["tamperMaterial"]>][] = [
+			["sin pendiente: versión del item distinta de la base", undefined, (m) => ({ ...m, entries: m.entries.map((e) => (e.role === "item" ? { ...e, secretVersion: e.secretVersion + 1 } : e)) })],
+			["pendiente sin promover: newVersion distinta de base + 1", { pendingValue: "previo" }, (m) => ({ ...m, pending: m.pending && { ...m.pending, newVersion: m.pending.newVersion + 1 } })],
+			["pendiente sin promover: versión del item distinta de la base", { pendingValue: "previo" }, (m) => ({ ...m, entries: m.entries.map((e) => (e.role === "item" ? { ...e, secretVersion: e.secretVersion + 1 } : e)) })],
+			["promovida: newVersion distinta de base + 1", { pendingValue: "previo", promoted: true, signalStatuses: ["ok", "pending"] }, (m) => ({ ...m, pending: m.pending && { ...m.pending, newVersion: m.pending.newVersion + 1 } })],
+			["promovida: item todavía en la base", { pendingValue: "previo", promoted: true, signalStatuses: ["ok", "pending"] }, (m) => ({ ...m, entries: m.entries.map((e) => (e.role === "item" ? { ...e, secretVersion: e.secretVersion - 1 } : e)) })],
+		];
+		for (const [name, seed, tamper] of versionCases) {
+			test(`versión base: ${name}`, async () => {
+				const ctx = await setup({ ...(seed ? { seed } : {}), tamperMaterial: tamper, secretVersion: 2 });
+				const error = await rejection(executeRun(ctx.world.session, ctx.plan, ctx.deps));
+				expect(error.message).toBe(MESSAGES.materialInconsistent);
+				expect(ctx.world.paths().some((entry) => entry.includes("/pending") || entry.includes("/report"))).toBe(false);
+				expect(ctx.applySpy).toHaveBeenCalledTimes(0);
+				expect(ctx.webhook.received.length).toBe(0);
+			});
+		}
+
 		test("tipo aprobado distinto del pedido por la terminal", async () => {
 			const ctx = await setup({ approved: { kind: "set" } });
 			const error = await rejection(executeRun(ctx.world.session, ctx.plan, ctx.deps));

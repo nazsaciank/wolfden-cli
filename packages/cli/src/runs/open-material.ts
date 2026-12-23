@@ -37,10 +37,16 @@ export type OpenRunMaterialInput = {
 	material: RunMaterial;
 	/** Lo que el server tiene que entregar según los pasos de la corrida; sin esto se espera todo lo de la configuración. */
 	needs?: { admin: boolean; signals: number[] };
+	/** El server dice que el valor nuevo ya se promovió: el item entregado tiene que ser la versión siguiente a la base aprobada. */
+	promoted?: boolean;
 };
 
 function mismatch(): CliError {
 	return new CliError(MESSAGES.approverMismatch, EXIT.credential);
+}
+
+function inconsistent(): CliError {
+	return new CliError(MESSAGES.materialInconsistent, EXIT.error);
 }
 
 type Slots = {
@@ -168,6 +174,9 @@ export async function openRunMaterial(input: OpenRunMaterialInput): Promise<Open
 	try {
 		const itemEntry = slots.item;
 		const opened = await open(itemEntry, true);
+		// La versión base está autenticada por la aprobación (la copia del item sólo abrió si coincide): ni el item ni la pendiente pueden contradecirla.
+		if (itemEntry.secretVersion !== material.baseVersion + (input.promoted ? 1 : 0)) throw inconsistent();
+		if (material.pending && material.pending.newVersion !== material.baseVersion + 1) throw inconsistent();
 		let pending: string | null = null;
 		if (material.pending) {
 			if (material.pending.keyEpoch !== itemEntry.keyEpoch) throw mismatch();
