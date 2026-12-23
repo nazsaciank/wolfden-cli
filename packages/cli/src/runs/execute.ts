@@ -61,10 +61,11 @@ function reportReason(reason: string | undefined): { reason: string } | Record<s
  * El link de aprobación se arma siempre con el server de la credencial. El `approvalUrl` que devuelve el server se ignora: un server comprometido
  * no puede mandar al dueño a aprobar (y probar su identidad) en otro host.
  */
-export function buildApprovalUrl(server: string, runUid: string, runKeyId: string): string {
-	if (!ITEM_UID_PATTERN.test(runUid) || !KeyIdSchema.safeParse(runKeyId).success) throw new CliError(MESSAGES.runApprovalLinkInvalid, EXIT.error);
+export function buildApprovalUrl(server: string, runUid: string, runKeyId: string, itemUid: string): string {
+	if (!ITEM_UID_PATTERN.test(runUid) || !KeyIdSchema.safeParse(runKeyId).success || !ITEM_UID_PATTERN.test(itemUid))
+		throw new CliError(MESSAGES.runApprovalLinkInvalid, EXIT.error);
 	const url = new URL("/run", server);
-	return `${url.origin}${url.pathname}#${runUid}.${runKeyId}`;
+	return `${url.origin}${url.pathname}#${runUid}.${runKeyId}.${itemUid}`;
 }
 
 /** Un 409 en una corrida ya creada es definitivo (por ejemplo, el dueño revocó la aprobación): se corta sin reintentar y se manda a la web. */
@@ -118,7 +119,7 @@ export async function executeRun(session: CliSession, plan: RunPlan, deps: Execu
 
 	let material: RunMaterial | null = null;
 	if (created.approvalRequired) {
-		const link = buildApprovalUrl(session.server, runUid, run.runKeyId);
+		const link = buildApprovalUrl(session.server, runUid, run.runKeyId, plan.itemUid);
 		note(MESSAGES.waitingApproval(link));
 		if (shouldUseBrowser({ env: deps.env, platform: deps.platform, noBrowser: plan.noBrowser })) {
 			const open = deps.openBrowser ?? ((url: string) => openBrowser(url, { spawn: deps.spawn, platform: deps.platform, env: deps.env }));
@@ -163,6 +164,7 @@ export async function executeRun(session: CliSession, plan: RunPlan, deps: Execu
 			identity: session.identity,
 			run: { uid: runUid, runKeyId: run.runKeyId, privateKey: run.privateKey, publicKeyRaw: run.publicKeyRaw },
 			expected: { itemUid: plan.itemUid, adminItemUid: config.adminItemUid, signals: config.signals },
+			approval: { kind: plan.kind, dryRun: plan.dryRun, restoreRevision: plan.restoreRevision ?? null },
 			material,
 			// Lo que el server entrega depende de los pasos: sin aplicar hace falta la credencial de admin, y sólo las señales que siguen pendientes.
 			needs: { admin: provider !== null && stepStatus(state.steps, "apply") !== "ok", signals: pendingSignalIndexes(state.steps) },
@@ -200,6 +202,8 @@ export async function executeRun(session: CliSession, plan: RunPlan, deps: Execu
 				version = material.pending?.newVersion ?? null;
 			} else if (stepStatus(state.steps, "pending") !== "ok") {
 				if (plan.kind === "restore") throw new CliError(MESSAGES.runNoPending, EXIT.error);
+				// La versión que el dueño aprobó como base tiene que ser la del item que se abrió: si no, no se cifra ninguna pendiente.
+				if (opened.item.secretVersion !== material.baseVersion) throw new CliError(MESSAGES.materialInconsistent, EXIT.error);
 				let recipeBitsValue: number | null = null;
 				if (plan.kind === "set") {
 					if (!plan.readValue) throw new CliError(MESSAGES.runNoPending, EXIT.error);
@@ -214,7 +218,7 @@ export async function executeRun(session: CliSession, plan: RunPlan, deps: Execu
 					weak = isWeakRecipe(recipe);
 				}
 				bits = recipeBitsValue;
-				const newVersion = opened.item.secretVersion + 1;
+				const newVersion = material.baseVersion + 1;
 				// la pendiente cifrada se guarda en el server ANTES de la primera llamada al proveedor. Si falla, el proveedor nunca recibe un pedido.
 				const ciphertext = await opened.itemCipher.encryptNew(value, newVersion);
 				const saved = await call(() => session.api.runPending(runUid, run.secret, { ciphertext, newVersion, keyEpoch: opened.item.keyEpoch, bits: recipeBitsValue, weak }));

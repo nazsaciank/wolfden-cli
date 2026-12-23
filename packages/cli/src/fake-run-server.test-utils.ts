@@ -14,7 +14,8 @@ import {
 	type RunStatus,
 	type RunStep,
 } from "@wolfden-vault/core/protocol/runs";
-import { sealItemKey } from "@wolfden-vault/core/seal";
+import { runApprovalDigest, type RunApprovalBinding } from "@wolfden-vault/core/protocol/run-approval";
+import { sealItemKey, sealRunItemKey } from "@wolfden-vault/core/seal";
 import { createApiClient, type Fetcher } from "./api-client.ts";
 import type { MachineIdentity } from "./core/machine-keys.ts";
 import type { CliSession } from "./session.ts";
@@ -39,6 +40,12 @@ export type FakeRunOptions = {
 	approvalUrl?: string;
 	/** Pedidos que el server rechaza con 409 (por ejemplo, el dueño revocó la aprobación). */
 	conflictOn?: ("pending" | "report" | "promote")[];
+	/** Lo que el dueño aprobó cuando difiere de lo que se entrega (simula un server que cambia algo después de aprobar). */
+	approved?: Partial<Pick<RunApprovalBinding, "kind" | "dryRun" | "restoreRevision" | "baseVersion" | "config" | "recipe">>;
+	/** Sella las copias de la corrida como en 1.2.x, sin digest. */
+	legacyRunCopies?: boolean;
+	/** Cambia el material después de sellarlo (un server que entrega otra cosa que lo aprobado). */
+	tamperMaterial?: (material: RunMaterial) => RunMaterial;
 	/** Estado previo de una corrida abierta: el pedido de la máquina la retoma. */
 	seed?: {
 		pendingValue?: string;
@@ -76,6 +83,7 @@ type RunState = {
 	check: "ok" | "rejected" | "ambiguous" | null;
 	signals: { index: number; status: FakeSignalStatus }[];
 	itemVersion: number;
+	restoreRevision: number | null;
 	revision: number | null;
 	polls: number;
 };
@@ -110,6 +118,7 @@ export async function createFakeRunWorld(options: FakeRunOptions) {
 		check: null,
 		signals: options.config.signals.map((_, index) => ({ index, status: options.seed?.signalStatuses?.[index] ?? "pending" })),
 		itemVersion: baseVersion,
+		restoreRevision: null,
 		revision: null,
 		polls: options.pollsBeforeApproval ?? 1,
 	};
@@ -151,9 +160,23 @@ export async function createFakeRunWorld(options: FakeRunOptions) {
 		return list;
 	};
 
-	const sealFor = async (via: "run" | "machine", key: Uint8Array, uid: string): Promise<RunMaterialEntry["copy"]> => {
+	const approvalDigest = (): Promise<string> =>
+		runApprovalDigest({
+			runUid: FAKE_RUN_UID,
+			runKeyId: run.runKeyId,
+			itemUid,
+			kind: run.kind,
+			dryRun: run.dryRun,
+			baseVersion,
+			restoreRevision: run.restoreRevision,
+			config: options.config,
+			recipe: options.recipe ?? null,
+			...options.approved,
+		});
+
+	const sealFor = async (via: "run" | "machine", key: Uint8Array, uid: string, digest?: string): Promise<RunMaterialEntry["copy"]> => {
 		const recipient = via === "run" ? { raw: fromBase64Url(run.publicKey), id: run.runKeyId } : { raw: machine.publicKeyRaw, id: machine.keyId };
-		const wrap = await sealItemKey({
+		const sealing = {
 			senderPrivateKey: owner.privateKey,
 			senderPublicRaw: owner.publicKeyRaw,
 			senderKeyId: owner.keyId,
@@ -162,12 +185,14 @@ export async function createFakeRunWorld(options: FakeRunOptions) {
 			itemKey: key,
 			itemUid: uid,
 			keyEpoch,
-		});
+		};
+		const wrap = via === "run" && digest !== undefined && !options.legacyRunCopies ? await sealRunItemKey({ ...sealing, approvalDigest: digest }) : await sealItemKey(sealing);
 		return { via, wrap, recipientKeyId: recipient.id, senderKeyId: owner.keyId };
 	};
 
 	const buildMaterial = async (): Promise<RunMaterial> => {
 		const entries: RunMaterialEntry[] = [];
+		const digest = await approvalDigest();
 		entries.push({
 			role: "item",
 			itemUid,
@@ -175,7 +200,7 @@ export async function createFakeRunWorld(options: FakeRunOptions) {
 			secretVersion: run.itemVersion,
 			ciphertext: null,
 			username: null,
-			copy: await sealFor(options.itemVia ?? "run", itemKey, itemUid),
+			copy: await sealFor(options.itemVia ?? "run", itemKey, itemUid, digest),
 		});
 		if (provider && options.config.adminItemUid && !APPLIED.has(run.status)) {
 			const uid = options.config.adminItemUid;
@@ -217,13 +242,15 @@ export async function createFakeRunWorld(options: FakeRunOptions) {
 				});
 			}
 		}
-		return {
+		const material: RunMaterial = {
 			approver: { publicKey: toBase64Url(owner.publicKeyRaw), publicKeyId: owner.keyId },
+			baseVersion,
 			config: options.config,
 			recipe: options.recipe ?? null,
 			entries,
 			pending: run.pending ? { ciphertext: run.pending.ciphertext, newVersion: run.pending.newVersion, keyEpoch: run.pending.keyEpoch } : null,
 		};
+		return options.tamperMaterial ? options.tamperMaterial(material) : material;
 	};
 
 	const stateOf = async (withMaterial: boolean) => ({
@@ -245,11 +272,12 @@ export async function createFakeRunWorld(options: FakeRunOptions) {
 		calls.push({ method, path, body });
 
 		if (method === "POST" && path === "/runs") {
-			const input = body as { itemUid: string; kind: RunKind; dryRun?: boolean; runPublicKey: string; runKeyId: string; runAuthHash: string };
+			const input = body as { itemUid: string; kind: RunKind; dryRun?: boolean; restoreRevision?: number; runPublicKey: string; runKeyId: string; runAuthHash: string };
 			run.publicKey = input.runPublicKey;
 			run.runKeyId = input.runKeyId;
 			run.authHash = input.runAuthHash;
 			run.dryRun = input.dryRun === true;
+			run.restoreRevision = input.restoreRevision ?? null;
 			if (!seed) run.kind = input.kind;
 			const resumed = created || seed !== undefined;
 			created = true;

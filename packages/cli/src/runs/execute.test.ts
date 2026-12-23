@@ -6,7 +6,7 @@ import type { ProviderOutcome } from "../providers/adapter.ts";
 import { supabaseAdapter } from "../providers/supabase.ts";
 import { createFakeWebhookFetcher } from "../signals/fake-webhook.test-utils.ts";
 import { baseEnv, rejection, TEST_SERVER } from "../testing/session.ts";
-import { executeRun, type ExecuteDeps, type RunPlan } from "./execute.ts";
+import { buildApprovalUrl, executeRun, type ExecuteDeps, type RunPlan } from "./execute.ts";
 
 const ITEM = "ITEMITEM0001";
 const ADMIN_UID = "ADMINADMIN01";
@@ -305,11 +305,66 @@ describe("executeRun", () => {
 	});
 
 	test("receta inválida del server: falla cerrado sin guardar nada", async () => {
-		const ctx = await setup({ recipe: { type: "nope" } as never });
+		const ctx = await setup({ recipe: { type: "nope" } as never, approved: { recipe: null } });
 		const error = await rejection(executeRun(ctx.world.session, ctx.plan, ctx.deps));
-		expect(error.message).toBe(MESSAGES.recipeInvalid);
+		expect(error.message).toBe(MESSAGES.approverMismatch);
+		expect(error.exitCode).toBe(EXIT.credential);
 		expect(ctx.world.paths().some((entry) => entry.includes("/pending"))).toBe(false);
 		expect(ctx.applySpy).toHaveBeenCalledTimes(0);
+	});
+
+	describe("material distinto de lo aprobado", () => {
+		const tampers: [string, NonNullable<FakeRunOptions["tamperMaterial"]>][] = [
+			["parámetro del proveedor", (m) => ({ ...m, config: { ...m.config, provider: { id: "supabase", params: { projectRef: "zyxwvutsrqponmlkjihg" } } } })],
+			["uid de una señal", (m) => ({ ...m, config: { ...m.config, signals: [{ kind: "deployHook", urlItemUid: "URLURLURL099" }, ...m.config.signals.slice(1)] } })],
+			["receta", (m) => ({ ...m, recipe: { type: "pin", length: 6 } })],
+			["versión base", (m) => ({ ...m, baseVersion: m.baseVersion + 1 })],
+		];
+		for (const [name, tamper] of tampers) {
+			test(`${name}: sale con la credencial sin tocar el proveedor ni guardar pendiente`, async () => {
+				const ctx = await setup({ tamperMaterial: tamper });
+				const error = await rejection(executeRun(ctx.world.session, ctx.plan, ctx.deps));
+				expect(error.message).toBe(MESSAGES.approverMismatch);
+				expect(error.exitCode).toBe(EXIT.credential);
+				expect(ctx.world.paths().some((entry) => entry.includes("/pending") || entry.includes("/report"))).toBe(false);
+				expect(ctx.applySpy).toHaveBeenCalledTimes(0);
+				expect(ctx.checkSpy).toHaveBeenCalledTimes(0);
+				expect(ctx.webhook.received.length).toBe(0);
+			});
+		}
+
+		test("tipo aprobado distinto del pedido por la terminal", async () => {
+			const ctx = await setup({ approved: { kind: "set" } });
+			const error = await rejection(executeRun(ctx.world.session, ctx.plan, ctx.deps));
+			expect(error.exitCode).toBe(EXIT.credential);
+			expect(ctx.applySpy).toHaveBeenCalledTimes(0);
+		});
+
+		test("copias de la corrida sin digest (1.2.x)", async () => {
+			const ctx = await setup({ legacyRunCopies: true });
+			const error = await rejection(executeRun(ctx.world.session, ctx.plan, ctx.deps));
+			expect(error.exitCode).toBe(EXIT.credential);
+			expect(ctx.applySpy).toHaveBeenCalledTimes(0);
+		});
+
+		test("el item abierto con otra versión que la base aprobada no cifra ninguna pendiente", async () => {
+			const ctx = await setup({ approved: { baseVersion: 2 }, tamperMaterial: (m) => ({ ...m, baseVersion: 2 }), secretVersion: 1 });
+			// la versión del item (1) no coincide con la base aprobada (2)
+			const error = await rejection(executeRun(ctx.world.session, ctx.plan, ctx.deps));
+			expect(error.message).toBe(MESSAGES.materialInconsistent);
+			expect(ctx.world.paths().some((entry) => entry.includes("/pending"))).toBe(false);
+			expect(ctx.applySpy).toHaveBeenCalledTimes(0);
+		});
+	});
+
+	test("el link de aprobación lleva el item", async () => {
+		const ctx = await setup();
+		await executeRun(ctx.world.session, ctx.plan, ctx.deps);
+		expect(ctx.opened[0]?.endsWith(`.${ITEM}`)).toBe(true);
+		expect(buildApprovalUrl("https://v.example", "RUNRUNRUN001", "k".repeat(22), "ITEMITEM0001")).toBe(`https://v.example/run#RUNRUNRUN001.${"k".repeat(22)}.ITEMITEM0001`);
+		for (const bad of ["ITEM.ITEM001", "ITEM/ITEM001", "ITEMITEM", "ITEMITEM00011"]) {
+			expect(() => buildApprovalUrl("https://v.example", "RUNRUNRUN001", "k".repeat(22), bad)).toThrow();
+		}
 	});
 
 	test("receta débil con proveedor: se corta salvo que se acepte explícitamente", async () => {

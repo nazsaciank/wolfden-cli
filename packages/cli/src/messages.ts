@@ -37,7 +37,8 @@ export const MESSAGES = {
 	itemRotationInProgress: "Ese secret ya tiene una rotación en curso.\nRevisala con `wolfden runs` antes de empezar otra.",
 	rotationConfigInvalid: "La configuración de rotación de ese secret no es válida.\nRevisala en el vault y reintentá.",
 	versionNotFound: "Esa versión del secret no existe.\nRevisá las versiones disponibles en el vault.",
-	approverMismatch: "La aprobación no viene de la clave del dueño fijada en esta máquina.\nNo se escribió nada. Volvé a vincular la máquina si el dueño cambió su clave.",
+	approverMismatch:
+		"La aprobación no coincide con la clave del dueño fijada en esta máquina o con lo que se iba a ejecutar.\nNo se escribió nada. Revisá el pedido en la web o volvé a vincular la máquina si el dueño cambió su clave.",
 	waitingApproval: (url: string) => `Esperando la aprobación del dueño.\nAbrí ${url} para aprobar el pedido.`,
 	waitingApprovalRemote: (fingerprint: string) => `Esperando la aprobación del dueño.\nComparé esta huella con la de la pantalla de aprobación: ${fingerprint}`,
 	setValueMismatch: "Los dos valores no coinciden. No se guardó nada.",
@@ -75,6 +76,7 @@ export const MESSAGES = {
 	stepSignal: (index: number) => `señal ${index + 1}`,
 	stepStatus: { pending: "pendiente", ok: "ok", failed: "falló", skipped: "salteado", discarded: "descartado" },
 	recipeInvalid: "La receta que mandó el servidor no es válida.\nNo se generó ni se guardó nada.",
-	recipeWeak: "La receta es débil y esta corrida cambia la password de un proveedor.\nNo se generó ni se guardó nada. Usá una receta más fuerte en el vault, o repetí `wolfden rotate <item> --allow-weak` si aceptás rotar con esa receta.",
+	recipeWeak:
+		"La receta es débil y esta corrida cambia la password de un proveedor.\nNo se generó ni se guardó nada. Usá una receta más fuerte en el vault, o repetí `wolfden rotate <item> --allow-weak` si aceptás rotar con esa receta.",
 	runTarget: (provider: string, signals: number) => `Destino: ${provider}, ${signals === 1 ? "1 señal" : `${signals} señales`}.`,
 } as const;

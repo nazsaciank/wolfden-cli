@@ -1,7 +1,8 @@
 import { fromBase64Url } from "@wolfden-vault/core/crypto/encoding";
-import { decryptSecret, encryptSecret, openSealedItemKey } from "@wolfden-vault/core/crypto/item-secret";
+import { decryptSecret, encryptSecret, openRunItemKey, openSealedItemKey } from "@wolfden-vault/core/crypto/item-secret";
 import { publicKeyId } from "@wolfden-vault/core/crypto/keypair";
-import type { RotationConfig, RunMaterial, RunMaterialEntry } from "@wolfden-vault/core/protocol/runs";
+import { runApprovalDigest } from "@wolfden-vault/core/protocol/run-approval";
+import type { RotationConfig, RunKind, RunMaterial, RunMaterialEntry } from "@wolfden-vault/core/protocol/runs";
 import { CliError } from "../cli-error.ts";
 import type { MachineIdentity } from "../core/machine-keys.ts";
 import { EXIT, MESSAGES } from "../messages.ts";
@@ -31,6 +32,8 @@ export type OpenRunMaterialInput = {
 	identity: MachineIdentity;
 	run: { uid: string; runKeyId: string; privateKey: CryptoKey; publicKeyRaw: Uint8Array };
 	expected: { itemUid: string; adminItemUid: string | null; signals: RotationConfig["signals"] };
+	/** Lo que pidió la terminal: con esto y con lo que entrega el server se recalcula lo que el dueño aprobó. */
+	approval: { kind: RunKind; dryRun: boolean; restoreRevision: number | null };
 	material: RunMaterial;
 	/** Lo que el server tiene que entregar según los pasos de la corrida; sin esto se espera todo lo de la configuración. */
 	needs?: { admin: boolean; signals: number[] };
@@ -103,6 +106,26 @@ export async function openRunMaterial(input: OpenRunMaterialInput): Promise<Open
 		throw mismatch();
 	}
 	if (material.config.adminItemUid !== expected.adminItemUid) throw mismatch();
+	if (!Number.isSafeInteger(material.baseVersion) || material.baseVersion < 1) throw mismatch();
+
+	// El digest sale de lo que la terminal pidió y de lo que el server entregó: nunca de un valor que mande el server. Si difiere de lo que el dueño aprobó,
+	// las copias de la corrida no abren y no se descifra nada.
+	let approvalDigest: string;
+	try {
+		approvalDigest = await runApprovalDigest({
+			runUid: run.uid,
+			runKeyId: run.runKeyId,
+			itemUid: expected.itemUid,
+			kind: input.approval.kind,
+			dryRun: input.approval.dryRun,
+			baseVersion: material.baseVersion,
+			restoreRevision: input.approval.restoreRevision,
+			config: material.config,
+			recipe: material.recipe,
+		});
+	} catch {
+		throw mismatch();
+	}
 
 	const slots = classify(input);
 	if (!slots.item) throw mismatch();
@@ -121,7 +144,7 @@ export async function openRunMaterial(input: OpenRunMaterialInput): Promise<Open
 		const viaRun = entry.copy.via === "run";
 		let itemKey: Uint8Array;
 		try {
-			itemKey = await openSealedItemKey({
+			const common = {
 				privateKey: viaRun ? run.privateKey : identity.privateKey,
 				ownPublicRaw: viaRun ? run.publicKeyRaw : identity.publicKeyRaw,
 				ownKeyId: entry.copy.recipientKeyId,
@@ -130,7 +153,8 @@ export async function openRunMaterial(input: OpenRunMaterialInput): Promise<Open
 				wrap: entry.copy.wrap,
 				itemUid: entry.itemUid,
 				keyEpoch: entry.keyEpoch,
-			});
+			};
+			itemKey = viaRun ? await openRunItemKey({ ...common, approvalDigest }) : await openSealedItemKey(common);
 		} catch {
 			throw mismatch();
 		}

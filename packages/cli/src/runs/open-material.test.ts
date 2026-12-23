@@ -1,11 +1,11 @@
-import { describe, expect, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import * as itemSecret from "@wolfden-vault/core/crypto/item-secret";
 import { toBase64Url } from "@wolfden-vault/core/crypto/encoding";
 import { generateUserKeyPair, publicKeyId } from "@wolfden-vault/core/crypto/keypair";
 import type { RotationConfig, RunMaterial } from "@wolfden-vault/core/protocol/runs";
 import { EXIT, MESSAGES } from "../messages.ts";
 import { rejection } from "../testing/session.ts";
-import { runMaterialFixture, type EntrySpec } from "../run-material.test-utils.ts";
+import { FIXTURE_RUN_UID, runMaterialFixture, type EntrySpec, type FixtureApproval } from "../run-material.test-utils.ts";
 import { ITEM_KEY_PROBE, openRunMaterial } from "./open-material.ts";
 
 const ITEM = "ITEMITEM0001";
@@ -24,16 +24,28 @@ const SPECS: EntrySpec[] = [
 	{ role: "signalSecret", itemUid: SECRET_UID, signalIndex: 0, value: "firma", via: "machine" },
 ];
 
-async function setup(overrides: { specs?: EntrySpec[]; pending?: string | null } = {}) {
-	const fx = await runMaterialFixture({ entries: overrides.specs ?? SPECS, config: CONFIG, pending: overrides.pending ?? "valor-nuevo" });
+const RECIPE = { type: "password", length: 32, upper: true, lower: true, digits: true, symbols: true, excludeAmbiguous: false, requireEachClass: true } as const;
+
+async function setup(overrides: { specs?: EntrySpec[]; pending?: string | null; approved?: FixtureApproval; legacyRunCopies?: boolean } = {}) {
+	const fx = await runMaterialFixture({
+		entries: overrides.specs ?? SPECS,
+		config: CONFIG,
+		pending: overrides.pending ?? "valor-nuevo",
+		recipe: RECIPE,
+		...(overrides.approved ? { approved: overrides.approved } : {}),
+		...(overrides.legacyRunCopies ? { legacyRunCopies: true } : {}),
+	});
 	const input = () => ({
 		identity: fx.identity,
-		run: { uid: "RUNUID123456", runKeyId: fx.run.runKeyId, privateKey: fx.run.privateKey, publicKeyRaw: fx.run.publicKeyRaw },
+		run: { uid: FIXTURE_RUN_UID, runKeyId: fx.run.runKeyId, privateKey: fx.run.privateKey, publicKeyRaw: fx.run.publicKeyRaw },
 		expected: { itemUid: ITEM, adminItemUid: ADMIN, signals: CONFIG.signals },
+		approval: { kind: "rotate" as const, dryRun: false, restoreRevision: null as number | null },
 		material: fx.material,
 	});
 	return { fx, input };
 }
+
+afterEach(() => mock.restore());
 
 async function expectMismatch(promise: Promise<unknown>) {
 	const error = await rejection(promise);
@@ -45,9 +57,12 @@ describe("openRunMaterial", () => {
 	test("abre item, admin, señales y la pendiente del owner fijado", async () => {
 		const { input } = await setup();
 		const spy = spyOn(itemSecret, "openSealedItemKey");
+		const runSpy = spyOn(itemSecret, "openRunItemKey");
 		const opened = await openRunMaterial(input());
-		expect(spy).toHaveBeenCalledTimes(4);
+		expect(spy).toHaveBeenCalledTimes(3);
+		expect(runSpy).toHaveBeenCalledTimes(1);
 		spy.mockRestore();
+		runSpy.mockRestore();
 		expect(opened.item).toEqual({ uid: ITEM, value: "valor-viejo", secretVersion: 1, keyEpoch: 1 });
 		expect(opened.admin).toEqual({ username: "admin", secret: "admin-secret" });
 		expect(opened.signals).toEqual([{ index: 0, kind: "webhook", url: "https://hook.example.com/x", secret: "firma" }]);
@@ -167,5 +182,57 @@ describe("openRunMaterial", () => {
 		await expectMismatch(openRunMaterial(input()));
 		expect(spy).not.toHaveBeenCalled();
 		spy.mockRestore();
+	});
+
+	describe("atado a lo aprobado", () => {
+		const cases: [string, (m: RunMaterial) => void][] = [
+			["parámetro del proveedor", (m) => ((m.config.provider as { params: { username?: string; projectRef: string } }).params.projectRef = "zyxwvutsrqponmlkjihg")],
+			["uid de una señal", (m) => ((m.config.signals[0] as { urlItemUid: string }).urlItemUid = ITEM)],
+			["largo de la receta", (m) => ((m.recipe as { length: number }).length = 8)],
+			["receta en null", (m) => (m.recipe = null)],
+			["versión base", (m) => (m.baseVersion = 2)],
+		];
+		for (const [name, mutate] of cases) {
+			test(`${name} distinto de lo aprobado: sale con la credencial y no descifra nada`, async () => {
+				const { input, fx } = await setup();
+				const decrypt = spyOn(itemSecret, "decryptSecret");
+				fx.material = structuredClone(fx.material);
+				mutate(fx.material);
+				await expectMismatch(openRunMaterial(input()));
+				expect(decrypt).not.toHaveBeenCalled();
+			});
+		}
+
+		test("la receta aprobada distinta de la entregada no abre", async () => {
+			const { input } = await setup({ approved: { recipe: { ...RECIPE, length: 40 } } });
+			await expectMismatch(openRunMaterial(input()));
+		});
+
+		test("tipo, ensayo o revisión pedidos por la terminal distintos de lo aprobado", async () => {
+			const { input } = await setup();
+			await expectMismatch(openRunMaterial({ ...input(), approval: { kind: "set", dryRun: false, restoreRevision: null } }));
+			await expectMismatch(openRunMaterial({ ...input(), approval: { kind: "rotate", dryRun: true, restoreRevision: null } }));
+			await expectMismatch(openRunMaterial({ ...input(), approval: { kind: "rotate", dryRun: false, restoreRevision: 2 } }));
+		});
+
+		test("una copia de la corrida sellada sin digest (como en 1.2.x) se rechaza", async () => {
+			const { input } = await setup({ legacyRunCopies: true });
+			await expectMismatch(openRunMaterial(input()));
+		});
+
+		test("baseVersion ausente, no entero o menor que 1", async () => {
+			for (const bad of [undefined, 0, 1.5, Number.NaN]) {
+				const { input, fx } = await setup();
+				(fx.material as { baseVersion: unknown }).baseVersion = bad;
+				await expectMismatch(openRunMaterial(input()));
+			}
+		});
+
+		test("la restauración aprobada con su revisión abre", async () => {
+			const { input } = await setup({ approved: { kind: "restore", restoreRevision: 3 } });
+			const opened = await openRunMaterial({ ...input(), approval: { kind: "restore", dryRun: false, restoreRevision: 3 } });
+			expect(opened.item.uid).toBe(ITEM);
+			opened.itemCipher.dispose();
+		});
 	});
 });

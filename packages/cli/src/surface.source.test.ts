@@ -156,7 +156,7 @@ function providerNetworkViolations(path: string, source: ts.SourceFile): string[
 	return violations;
 }
 
-const RUN_CRYPTO = new Set(["openSealedItemKey", "decryptSecret", "encryptSecret"]);
+const RUN_CRYPTO = new Set(["openSealedItemKey", "openRunItemKey", "decryptSecret", "encryptSecret"]);
 const RUN_CRYPTO_HOMES = new Set(["core/open-copy.ts", "runs/open-material.ts"]);
 
 const files = nonTest();
