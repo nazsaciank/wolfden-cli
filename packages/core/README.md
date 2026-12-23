@@ -16,6 +16,14 @@ La cripto lanza `CoreError` (`@wolfden-vault/core/crypto/errors`) con `code` (`V
 
 Los mensajes de los esquemas Zod son ids estables (`vaultCrypto.errors.*`, `machines.*`), no texto para el usuario: quien consume el paquete los traduce.
 
+## Recetas de generación
+
+`@wolfden-vault/core/crypto/recipe` genera valores aleatorios a partir de una receta (`password`, `hex`, `base64url`, `uuid`, `pin` o `phrase`) con `generateFromRecipe`, sin sesgo (muestreo por rechazo sobre `crypto.getRandomValues`). `RecipeSchema` valida una receta con rangos acotados. `recipeBits` calcula la entropía y `isWeakRecipe` avisa por debajo de `MIN_RECIPE_BITS` (64 bits) sin impedir generar. `LEGACY_RECIPE` conserva el generador anterior (20 caracteres, cuatro clases) y `DATABASE_PASSWORD_RECIPE` es alfanumérica de 32 caracteres. La lista de palabras de `phrase` se carga bajo demanda, sólo cuando se genera una frase.
+
+## Atribución
+
+La lista de palabras de las frases es la "EFF large wordlist" de la Electronic Frontier Foundation (https://www.eff.org/dice), publicada bajo Creative Commons Attribution 4.0 International (CC BY 4.0, https://creativecommons.org/licenses/by/4.0/).
+
 ## Peer dependencies
 
 `zod` ^4.4.3 (obligatoria) y `hash-wasm` ^4.12.0 (opcional: sólo la usan `crypto/argon2` y `crypto/kdf`).
