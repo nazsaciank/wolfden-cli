@@ -49,3 +49,18 @@ export async function openSealedItemKey(input: {
 	const context = aad.itemKeySealed(input.itemUid, input.keyEpoch, input.ownKeyId, input.senderKeyId);
 	return openAuthenticated(input.privateKey, input.ownPublicRaw, input.senderPublicRaw, input.wrap, context);
 }
+
+export async function openRunItemKey(input: {
+	privateKey: CryptoKey;
+	ownPublicRaw: Uint8Array;
+	ownKeyId: string;
+	senderPublicRaw: Uint8Array;
+	senderKeyId: string;
+	wrap: string;
+	itemUid: string;
+	keyEpoch: number;
+	approvalDigest: string;
+}): Promise<Uint8Array> {
+	const context = aad.itemKeyRun(input.itemUid, input.keyEpoch, input.ownKeyId, input.senderKeyId, input.approvalDigest);
+	return openAuthenticated(input.privateKey, input.ownPublicRaw, input.senderPublicRaw, input.wrap, context);
+}

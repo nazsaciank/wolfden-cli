@@ -147,6 +147,8 @@ export type RunMaterialEntry = {
 
 export type RunMaterial = {
 	approver: { publicKey: string; publicKeyId: string };
+	/** Versión del item cuando se pidió la corrida; entra en el digest de aprobación */
+	baseVersion: number;
 	config: RotationConfig;
 	recipe: Recipe | null;
 	entries: RunMaterialEntry[];

@@ -18,6 +18,11 @@ function id(value: string): string {
 	return value;
 }
 
+function approvalDigest(value: string): string {
+	if (typeof value !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(value)) throw invalidContext();
+	return value;
+}
+
 function counter(value: number): number {
 	if (!Number.isSafeInteger(value) || value < 0) throw invalidContext();
 	return value;
@@ -36,6 +41,9 @@ export const aad = {
 	itemKeyVault: (itemUid: string, keyEpoch: number, vaultId: string) => utf8Encode(`${PREFIX}item-key/${id(itemUid)}/${counter(keyEpoch)}/vault/${id(vaultId)}`),
 	itemKeySealed: (itemUid: string, keyEpoch: number, recipientKeyId: string, senderKeyId: string) =>
 		utf8Encode(`${PREFIX}item-key/${id(itemUid)}/${counter(keyEpoch)}/sealed/${id(recipientKeyId)}/from/${id(senderKeyId)}`),
+	/** copia de la llave de un item para una corrida, atada al digest de lo que el dueño aprobó */
+	itemKeyRun: (itemUid: string, keyEpoch: number, recipientKeyId: string, senderKeyId: string, digest: string) =>
+		utf8Encode(`${PREFIX}item-key/${id(itemUid)}/${counter(keyEpoch)}/run/${id(recipientKeyId)}/from/${id(senderKeyId)}/approval/${approvalDigest(digest)}`),
 	trustedKey: (peerUid: string, publicKeyId: string, vaultId: string) => utf8Encode(`${PREFIX}trusted-key/${id(peerUid)}/${id(publicKeyId)}/${id(vaultId)}`),
 	pinnedKey: (peerUid: string, publicKeyId: string, vaultId: string) => utf8Encode(`${PREFIX}pinned-key/${id(peerUid)}/${id(publicKeyId)}/${id(vaultId)}`),
 };

@@ -70,3 +70,14 @@ describe("máquina", () => {
 		expect(thrown).toMatchObject({ name: "CoreError", code: "INVALID_REQUEST_BODY", status: 400 });
 	});
 });
+
+describe("copia de corrida", () => {
+	const digest = "d".repeat(43);
+
+	test("itemKeyRun es distinto de itemKeySealed y rechaza un digest mal formado", () => {
+		expect(utf8Decode(aad.itemKeyRun("i", 2, "k", "s", digest))).toBe(`wolfden-vault/v1/item-key/i/2/run/k/from/s/approval/${digest}`);
+		expect(utf8Decode(aad.itemKeyRun("i", 2, "k", "s", digest))).not.toBe(utf8Decode(aad.itemKeySealed("i", 2, "k", "s")));
+		for (const bad of ["", "d".repeat(42), "d".repeat(44), `${"d".repeat(42)}.`, `${"d".repeat(42)}/`]) expect(throws(() => aad.itemKeyRun("i", 2, "k", "s", bad))).toBe(true);
+		expect(throws(() => aad.itemKeyRun("i/x", 2, "k", "s", digest))).toBe(true);
+	});
+});

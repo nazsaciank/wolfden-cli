@@ -1,6 +1,16 @@
 import { describe, expect, test } from "bun:test";
-import { decryptSecret, encryptSecret, generateItemKey, generateItemUid, ITEM_UID_PATTERN, openSealedItemKey, unwrapItemKeyFromVault, wrapItemKeyForVault } from "./item-secret.ts";
-import { sealItemKey } from "../seal/index.ts";
+import {
+	decryptSecret,
+	encryptSecret,
+	generateItemKey,
+	generateItemUid,
+	ITEM_UID_PATTERN,
+	openRunItemKey,
+	openSealedItemKey,
+	unwrapItemKeyFromVault,
+	wrapItemKeyForVault,
+} from "./item-secret.ts";
+import { sealItemKey, sealRunItemKey } from "../seal/index.ts";
 import { generateUserKeyPair, publicKeyId } from "./keypair.ts";
 import { aad } from "./labels.ts";
 import { sealToPublicKey } from "./seal.ts";
@@ -118,5 +128,61 @@ describe("llave por item", () => {
 			seen.add(uid);
 		}
 		expect(seen.size).toBe(1000);
+	});
+});
+
+describe("copia de corrida", () => {
+	test("sólo abre con el mismo digest, época y remitente, y no con la apertura sin digest", async () => {
+		const sender = await generateUserKeyPair();
+		const other = await generateUserKeyPair();
+		const run = await generateUserKeyPair();
+		const senderKeyId = await publicKeyId(sender.publicKeyRaw);
+		const recipientKeyId = await publicKeyId(run.publicKeyRaw);
+		const itemKey = generateItemKey();
+		const uid = generateItemUid();
+		const digest = "a".repeat(43);
+		const wrap = await sealRunItemKey({
+			senderPrivateKey: sender.privateKey,
+			senderPublicRaw: sender.publicKeyRaw,
+			senderKeyId,
+			recipientPublicRaw: run.publicKeyRaw,
+			recipientKeyId,
+			itemKey,
+			itemUid: uid,
+			keyEpoch: 1,
+			approvalDigest: digest,
+		});
+		const open = (overrides: Partial<Parameters<typeof openRunItemKey>[0]> = {}) =>
+			openRunItemKey({
+				privateKey: run.privateKey,
+				ownPublicRaw: run.publicKeyRaw,
+				ownKeyId: recipientKeyId,
+				senderPublicRaw: sender.publicKeyRaw,
+				senderKeyId,
+				wrap,
+				itemUid: uid,
+				keyEpoch: 1,
+				approvalDigest: digest,
+				...overrides,
+			});
+		expect(await open()).toEqual(itemKey);
+		expect(await fails(open({ approvalDigest: "b".repeat(43) }))).toBe(true);
+		expect(await fails(open({ keyEpoch: 2 }))).toBe(true);
+		expect(await fails(open({ senderPublicRaw: other.publicKeyRaw }))).toBe(true);
+		expect(await fails(open({ itemUid: generateItemUid() }))).toBe(true);
+		expect(
+			await fails(
+				openSealedItemKey({
+					privateKey: run.privateKey,
+					ownPublicRaw: run.publicKeyRaw,
+					ownKeyId: recipientKeyId,
+					senderPublicRaw: sender.publicKeyRaw,
+					senderKeyId,
+					wrap,
+					itemUid: uid,
+					keyEpoch: 1,
+				}),
+			),
+		).toBe(true);
 	});
 });

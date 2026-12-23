@@ -189,7 +189,7 @@ describe("superficie publicada del paquete", () => {
 		const cryptoSeal = (await import(join(DIST, "crypto", "seal.js"))) as Record<string, unknown>;
 		expect(Object.keys(cryptoSeal).sort()).toEqual(["SEALED_AUTH_PATTERN", "SEALED_PATTERN", "openAuthenticated", "openSealed", "sealToPublicKey"]);
 		const seal = (await import(join(DIST, "seal", "index.js"))) as Record<string, unknown>;
-		expect(Object.keys(seal).sort()).toEqual(["sealAuthenticated", "sealItemKey"]);
+		expect(Object.keys(seal).sort()).toEqual(["sealAuthenticated", "sealItemKey", "sealRunItemKey"]);
 	});
 
 	test("LICENSE de core es idéntico al de la raíz y hay README", () => {
@@ -253,7 +253,7 @@ describe("aislamiento del código fuente", () => {
 	});
 
 	test("sólo seal/index.ts declara sealItemKey y sealAuthenticated", () => {
-		const declaring = sourceFiles().filter((path) => declaredFunctions(parse(readFileSync(path, "utf8"), path)).some((name) => name === "sealItemKey" || name === "sealAuthenticated")).map(rel);
+		const declaring = sourceFiles().filter((path) => declaredFunctions(parse(readFileSync(path, "utf8"), path)).some((name) => name === "sealItemKey" || name === "sealRunItemKey" || name === "sealAuthenticated")).map(rel);
 		expect(declaring).toEqual(["seal/index.ts"]);
 	});
 });
