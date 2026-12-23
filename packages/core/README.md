@@ -6,7 +6,7 @@ Cripto zero-knowledge y contrato de la API de máquinas de Wolfden Vault. Corre 
 
 - `@wolfden-vault/core/crypto/*`: derivación de llaves, sobres AES-GCM, pares P-256, apertura de copias selladas y esquemas Zod. Un archivo por módulo (`.../crypto/kdf`, `.../crypto/envelope`, etc.). No hay barrel.
 - `@wolfden-vault/core/protocol/*`: contrato de `/api/v1` (cuerpos y respuestas), credencial de máquina, constantes y comparación de versiones.
-- `@wolfden-vault/core/seal`: el único lugar donde se sella una copia para otro usuario (`sealItemKey`).
+- `@wolfden-vault/core/seal`: el único lugar donde se sella una copia para otro usuario (`sealItemKey` y `sealRunItemKey`).
 
 - `@wolfden-vault/core/crypto/recipe`, `@wolfden-vault/core/protocol/runs` y `@wolfden-vault/core/protocol/webhook`: recetas de generación, contrato de las corridas de escritura y firma de los avisos de rotación.
 
@@ -17,6 +17,12 @@ La cripto lanza `CoreError` (`@wolfden-vault/core/crypto/errors`) con `code` (`V
 ## Mensajes de los schemas
 
 Los mensajes de los esquemas Zod son ids estables (`vaultCrypto.errors.*`, `machines.*`), no texto para el usuario: quien consume el paquete los traduce.
+
+## Aprobación de corridas
+
+`@wolfden-vault/core/protocol/run-approval` define lo que el dueño aprueba en una corrida de escritura: uid y llave de la corrida, item, tipo, ensayo, versión base (`RunMaterial.baseVersion`), revisión a restaurar, la configuración de rotación y la receta, normalizadas con `RotationConfigSchema` y `RecipeSchema`. `encodeRunApproval` produce una codificación canónica (JSON con claves ordenadas, sólo enteros seguros, campos desconocidos rechazados) con la etiqueta versionada `wolfden-vault/v1/run-approval`, y `runApprovalDigest` devuelve su sha256 en base64url (43 caracteres). Cambiar la codificación exige subir la versión de la etiqueta.
+
+`sealRunItemKey` (en `seal`) y `openRunItemKey` (en `crypto/item-secret`) sellan y abren la copia de la llave del item para una corrida con ese digest dentro del AAD: una copia sellada con otro digest no abre.
 
 ## Recetas de generación
 

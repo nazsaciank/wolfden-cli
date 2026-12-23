@@ -133,9 +133,10 @@ El valor de `set` **entra sólo por stdin**: nunca por argumento, porque quedar�
 
 ### Cómo se aprueba
 
-1. El CLI crea la corrida, genera una llave efímera sólo para ella y te muestra el link (o abre el navegador).
+1. El CLI crea la corrida, genera una llave efímera sólo para ella y te muestra el link (o abre el navegador). El link lleva el uid del item que pediste (`/run#<corrida>.<llave>.<item>`) y la página rechaza sola un pedido de otro item.
 2. En la web ves máquina y red de origen, item, proveedor, receta y los destinos de los avisos, comprobás la **huella de la llave de la corrida** y aprobás con una prueba fresca.
 3. Al aprobar, tu navegador sella para esa llave de corrida lo que hace falta abrir. El CLI exige que la **llave del item la haya sellado el dueño para esta corrida**: la copia habitual de la máquina no se acepta para escribir, así un servidor no puede saltear tu aprobación. También comprueba que quien aprobó es la clave de dueño fijada al vincular; si no, no abre nada y sale con código 3.
+   Lo que aprobás queda atado a esas copias: proveedor, parámetros, item de admin, señales, receta, tipo de corrida, ensayo y versión base. El CLI recalcula esa huella con lo que pidió en la terminal y lo que entregó el servidor; si el servidor entrega otra cosa, el CLI no puede abrir el material y sale con código 3, sin guardar nada ni llamar al proveedor.
 4. Con el material abierto, el CLI guarda cifrado el valor nuevo como pendiente **antes** de tocar al proveedor, lo aplica, lo promueve a valor vigente y dispara los avisos.
 
 **Retomar:** si algo se corta, repetí el mismo comando. El CLI avisa que hay una rotación a medias y sigue desde el paso donde quedó, sin generar otro valor: reaplica el que ya estaba guardado (sólo si corresponde a la versión siguiente del item). Los códigos de salida 6 y 7 son justamente esos dos casos.
@@ -168,8 +169,6 @@ La credencial de admin es otro item del vault que la corrida abre sólo cuando h
 
 ### Riesgos aceptados
 
-- La configuración de la rotación (proveedor, parámetros, item de admin y señales) y la fuerza de la receta las entrega el servidor y no están atadas criptográficamente a lo que aprobaste. El CLI las valida por forma y contra el item pedido, y falla cerrado ante una receta débil, pero un servidor comprometido podría mostrarte en la web una descripción distinta de la que ejecuta el CLI. Revisá lo que la pantalla de aprobación muestra y confirmá la huella.
-- La pendiente guardada no ata criptográficamente el proveedor previsto.
 - Lo que una corrida ya entregó a un proveedor o a un receptor no se puede deshacer.
 
 ## Códigos de salida
