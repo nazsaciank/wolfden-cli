@@ -66,6 +66,20 @@ describe("errores propios", () => {
 		expect(result.code).toBe(2);
 	});
 
+	test("la ayuda lista rotate, set y runs, y documenta --allow-weak", async () => {
+		const child = Bun.spawn([process.execPath, MAIN, "help"], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+		const text = await new Response(child.stdout).text();
+		for (const line of ["rotate <item>", "set <item>", "runs [item] [--json]", "--allow-weak"]) expect(text).toContain(line);
+	});
+
+	test("rotate, set y runs despachan: sin item son error de uso, no comando desconocido", async () => {
+		for (const command of ["rotate", "set"]) {
+			const result = await stderrOf([command]);
+			expect(result.code).toBe(2);
+			expect(result.text).toContain("Uso: wolfden");
+		}
+	});
+
 	test("la ayuda explica el código de salida de run", async () => {
 		const child = Bun.spawn([process.execPath, MAIN, "run", "--help"], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
 		const text = await new Response(child.stdout).text();

@@ -6,6 +6,9 @@ import { runLogin } from "./commands/login.ts";
 import { runLs } from "./commands/ls.ts";
 import { runRead } from "./commands/read.ts";
 import { runRun } from "./commands/run.ts";
+import { runRotate } from "./commands/rotate.ts";
+import { runRuns } from "./commands/runs.ts";
+import { runSet } from "./commands/set.ts";
 import { runLogout } from "./commands/logout.ts";
 import { runWhoami } from "./commands/whoami.ts";
 import { sanitizeTerminalText } from "./core/sanitize.ts";
@@ -26,6 +29,10 @@ Comandos:
   env [--file f] [--reveal]   Escribe un dotenv con los valores de .env.wolfden
   run [--file f] [--no-mask] -- cmd   Ejecuta cmd con los secrets en su entorno (enmascarados)
                      Sale con el código del comando; los errores propios del CLI llevan el prefijo "wolfden:"
+  rotate <item> [--dry-run] [--restore n] [--skip-signals] [--allow-weak]   Rota la password en el proveedor con tu aprobación
+                     --allow-weak acepta una receta débil (sólo en rotate, con confirmación explícita)
+  set <item>         Guarda un valor nuevo leído de stdin, con tu aprobación
+  runs [item] [--json]   Muestra las corridas y sus pasos
   version            Muestra la versión
   help               Muestra esta ayuda`;
 
@@ -72,6 +79,12 @@ export async function main(argv: string[]): Promise<number> {
 				return await runEnv(restArgs, readDeps());
 			case "run":
 				return await runRun(restArgs, readDeps());
+			case "rotate":
+				return await runRotate(restArgs, readDeps());
+			case "set":
+				return await runSet(restArgs, readDeps());
+			case "runs":
+				return await runRuns(restArgs, readDeps());
 			default:
 				console.error(`${MESSAGES.ownError(`comando desconocido: ${sanitizeTerminalText(command, 40)}`)}\n\n${HELP}`);
 				return EXIT.usage;
