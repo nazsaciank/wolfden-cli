@@ -2,9 +2,9 @@ import { parseArgs } from "node:util";
 import { CliError } from "../cli-error.ts";
 import { EXIT, MESSAGES } from "../messages.ts";
 import { readValueFromStdin, type RawTerminal } from "../runs/read-value.ts";
-import { runPlan, usageError, type RunCommandDeps } from "./execute-deps.ts";
+import { assertNoUidAsOption, runPlan, usageError, type RunCommandDeps } from "./execute-deps.ts";
 
-export const SET_USAGE = "Uso: wolfden set <item> [--no-browser]   (el valor entra por stdin)";
+export const SET_USAGE = "Uso: wolfden set [--no-browser] [--] <item>   (el valor entra por stdin)";
 
 export type SetDeps = RunCommandDeps & {
 	/** stdin interactivo: define si el valor se pide oculto. */
@@ -13,9 +13,12 @@ export type SetDeps = RunCommandDeps & {
 	terminal?: RawTerminal;
 };
 
+const SET_OPTIONS = { "no-browser": { type: "boolean", default: false } } as const;
+
 function parseSetArgs(args: string[]) {
+	assertNoUidAsOption(args, SET_OPTIONS, SET_USAGE);
 	try {
-		return parseArgs({ args, options: { "no-browser": { type: "boolean", default: false } }, strict: true, allowPositionals: true });
+		return parseArgs({ args, options: SET_OPTIONS, strict: true, allowPositionals: true });
 	} catch (error) {
 		// el texto de parseArgs puede traer lo que se tipeó (por ejemplo `--clave=valor`): no se repite
 		void error;

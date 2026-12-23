@@ -2,21 +2,24 @@ import { parseArgs } from "node:util";
 import { CliError } from "../cli-error.ts";
 import { sanitizeTerminalText } from "../core/sanitize.ts";
 import { EXIT } from "../messages.ts";
-import { runPlan, usageError, type RunCommandDeps } from "./execute-deps.ts";
+import { assertNoUidAsOption, runPlan, usageError, type RunCommandDeps } from "./execute-deps.ts";
 
-export const ROTATE_USAGE = "Uso: wolfden rotate <item> [--dry-run] [--restore <versión>] [--skip-signals] [--allow-weak] [--no-browser]";
+export const ROTATE_USAGE = "Uso: wolfden rotate [--dry-run] [--restore <versión>] [--skip-signals] [--allow-weak] [--no-browser] [--] <item>";
+
+const ROTATE_OPTIONS = {
+	"dry-run": { type: "boolean", default: false },
+	restore: { type: "string" },
+	"skip-signals": { type: "boolean", default: false },
+	"allow-weak": { type: "boolean", default: false },
+	"no-browser": { type: "boolean", default: false },
+} as const;
 
 function parseRotateArgs(args: string[]) {
+	assertNoUidAsOption(args, ROTATE_OPTIONS, ROTATE_USAGE);
 	try {
 		return parseArgs({
 			args,
-			options: {
-				"dry-run": { type: "boolean", default: false },
-				restore: { type: "string" },
-				"skip-signals": { type: "boolean", default: false },
-				"allow-weak": { type: "boolean", default: false },
-				"no-browser": { type: "boolean", default: false },
-			},
+			options: ROTATE_OPTIONS,
 			strict: true,
 			allowPositionals: true,
 		});

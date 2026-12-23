@@ -76,6 +76,24 @@ describe("runRotate", () => {
 		}
 	});
 
+	test("un uid que empieza con - pasa después de --", async () => {
+		const ctx = setup();
+		await runRotate(["--restore", "2", "--", "-TEMITEM0001"], ctx.deps);
+		expect(ctx.plans[0]).toMatchObject({ itemUid: "-TEMITEM0001", kind: "restore", restoreRevision: 2 });
+	});
+
+	test("un uid que empieza con - antes de -- da un error de uso que explica cómo pasarlo", async () => {
+		for (const args of [["-TEMITEM0001"], ["--dry-run", "-TEMITEM0001"]]) {
+			const ctx = setup();
+			const error = await rejection(runRotate(args, ctx.deps));
+			expect(error.exitCode).toBe(EXIT.usage);
+			expect(error.message).toContain(MESSAGES.itemUidAsOption);
+			expect(error.message).not.toContain("-TEMITEM0001");
+			expect(ctx.plans).toHaveLength(0);
+			expect(ctx.sessions()).toBe(0);
+		}
+	});
+
 	test("--allow-weak llega al motor como allowWeakRecipe; sin la bandera queda apagado", async () => {
 		const on = setup();
 		await runRotate([ITEM, "--allow-weak"], on.deps);

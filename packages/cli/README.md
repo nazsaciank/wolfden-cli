@@ -83,8 +83,8 @@ wolfden ls [--json]                       # secrets que esta máquina ve (sin va
 wolfden read wolfden://Grupo/Título [--reveal]
 wolfden env [--file f] [--reveal] > .env.local
 wolfden run [--file f] [--no-mask] -- <comando> [args...]
-wolfden rotate <item> [--dry-run] [--restore n] [--skip-signals] [--allow-weak] [--no-browser]
-wolfden set <item> [--no-browser]         # el valor entra por stdin
+wolfden rotate [--dry-run] [--restore n] [--skip-signals] [--allow-weak] [--no-browser] [--] <item>
+wolfden set [--no-browser] [--] <item>    # el valor entra por stdin
 wolfden runs [item] [--json]              # corridas y sus pasos
 ```
 
@@ -119,7 +119,7 @@ wolfden set <item>                                            # en una terminal 
 wolfden runs                                                  # corridas, estado y pasos (--json para scripts)
 ```
 
-`<item>` es el uid o una referencia `wolfden://Grupo/Título`, y siempre es un solo item por corrida.
+`<item>` es el uid o una referencia `wolfden://Grupo/Título`, y siempre es un solo item por corrida. Un uid puede empezar con `-`: en ese caso pasalo después de `--` (`wolfden rotate --dry-run -- <uid>`) para que no se lea como una opción. Los comandos que copia la web ya lo traen así.
 
 | Flag | Qué hace |
 | --- | --- |

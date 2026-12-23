@@ -2,7 +2,7 @@ import { CliError } from "../cli-error.ts";
 import { readCliEnv } from "../env.ts";
 import { getSession, type ReadCommandDeps } from "../fetch-secrets.ts";
 import { systemSpawn } from "../github.ts";
-import { EXIT } from "../messages.ts";
+import { EXIT, MESSAGES } from "../messages.ts";
 import { executeRun, type ExecuteDeps, type RunOutcome, type RunPlan } from "../runs/execute.ts";
 import { resolveItemTarget } from "../runs/item-target.ts";
 import type { CliSession } from "../session.ts";
@@ -33,6 +33,16 @@ export async function runPlan(raw: string, plan: Omit<RunPlan, "itemUid">, deps:
 	const itemUid = await resolveItemTarget(raw, session);
 	const outcome = await (deps.execute ?? executeRun)(session, { ...plan, itemUid }, buildExecuteDeps(deps));
 	return outcome.exit;
+}
+
+const UID_LIKE_OPTION = /^-[A-Za-z0-9_-]{11}$/;
+
+/** Un uid de item es base64url y puede empezar con `-`: antes de `--`, parseArgs lo toma por una opción. Nunca repite el argumento (en `set` podría ser el valor). */
+export function assertNoUidAsOption(args: string[], options: Record<string, unknown>, usage: string): void {
+	const end = args.indexOf("--");
+	const known = new Set(Object.keys(options).map((name) => `--${name}`));
+	const head = end === -1 ? args : args.slice(0, end);
+	if (head.some((arg) => UID_LIKE_OPTION.test(arg) && !known.has(arg))) throw usageError(MESSAGES.itemUidAsOption, usage);
 }
 
 export function usageError(message: string, usage: string): CliError {

@@ -55,6 +55,18 @@ describe("runSet", () => {
 		expect(error.message).not.toContain(SECRET);
 	});
 
+	test("un uid que empieza con - pasa después de -- y antes da un error de uso sin repetirlo", async () => {
+		const ok = setup();
+		expect(await runSet(["--", "-TEMITEM0001"], ok.deps)).toBe(EXIT.ok);
+		expect(ok.plans[0]).toMatchObject({ itemUid: "-TEMITEM0001", kind: "set" });
+		const ctx = setup();
+		const error = await rejection(runSet(["-TEMITEM0001"], ctx.deps));
+		expect(error.exitCode).toBe(EXIT.usage);
+		expect(error.message).toContain(MESSAGES.itemUidAsOption);
+		expect(error.message).not.toContain("-TEMITEM0001");
+		expect(ctx.plans).toHaveLength(0);
+	});
+
 	test("--skip-signals y --allow-weak no existen en set", async () => {
 		for (const flag of ["--skip-signals", "--allow-weak", "--dry-run"]) {
 			const ctx = setup();
