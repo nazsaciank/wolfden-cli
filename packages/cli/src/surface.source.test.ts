@@ -137,7 +137,7 @@ describe("superficie del CLI", () => {
 
 	test("el manifiesto fija core a la versión exacta, sin workspace:", () => {
 		const manifest = JSON.parse(readFileSync(join(PACKAGE_ROOT, "package.json"), "utf8")) as { dependencies: Record<string, string>; version: string };
-		expect(manifest.dependencies["@wolfden-vault/core"]).toBe("1.2.1");
+		expect(manifest.dependencies["@wolfden-vault/core"]).toBe("1.3.0");
 		expect(JSON.stringify(manifest)).not.toContain("workspace:");
 	});
 });
