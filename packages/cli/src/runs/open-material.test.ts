@@ -1,0 +1,116 @@
+import { describe, expect, spyOn, test } from "bun:test";
+import * as itemSecret from "@wolfden-vault/core/crypto/item-secret";
+import { toBase64Url } from "@wolfden-vault/core/crypto/encoding";
+import { generateUserKeyPair, publicKeyId } from "@wolfden-vault/core/crypto/keypair";
+import type { RotationConfig, RunMaterial } from "@wolfden-vault/core/protocol/runs";
+import { EXIT, MESSAGES } from "../messages.ts";
+import { rejection } from "../testing/session.ts";
+import { runMaterialFixture, type EntrySpec } from "../run-material.test-utils.ts";
+import { openRunMaterial } from "./open-material.ts";
+
+const ITEM = "ITEMITEM0001";
+const ADMIN = "ADMINADMIN01";
+const URL_UID = "URLURLURL001";
+const SECRET_UID = "SECSECSEC001";
+const CONFIG: RotationConfig = {
+	provider: { id: "supabase", params: { projectRef: "abcdefghijklmnopqrst" } },
+	adminItemUid: ADMIN,
+	signals: [{ kind: "webhook", urlItemUid: URL_UID, secretItemUid: SECRET_UID }],
+};
+const SPECS: EntrySpec[] = [
+	{ role: "item", itemUid: ITEM, value: "valor-viejo" },
+	{ role: "admin", itemUid: ADMIN, value: "admin-secret", username: "admin", via: "machine" },
+	{ role: "signalUrl", itemUid: URL_UID, signalIndex: 0, value: "https://hook.example.com/x", via: "machine" },
+	{ role: "signalSecret", itemUid: SECRET_UID, signalIndex: 0, value: "firma", via: "machine" },
+];
+
+async function setup(overrides: { specs?: EntrySpec[]; pending?: string | null } = {}) {
+	const fx = await runMaterialFixture({ entries: overrides.specs ?? SPECS, config: CONFIG, pending: overrides.pending ?? "valor-nuevo" });
+	const input = () => ({
+		identity: fx.identity,
+		run: { uid: "RUNUID123456", runKeyId: fx.run.runKeyId, privateKey: fx.run.privateKey, publicKeyRaw: fx.run.publicKeyRaw },
+		expected: { itemUid: ITEM, adminItemUid: ADMIN, signals: CONFIG.signals },
+		material: fx.material,
+	});
+	return { fx, input };
+}
+
+async function expectMismatch(promise: Promise<unknown>) {
+	const error = await rejection(promise);
+	expect(error.message).toBe(MESSAGES.approverMismatch);
+	expect(error.exitCode).toBe(EXIT.credential);
+}
+
+describe("openRunMaterial", () => {
+	test("abre item, admin, señales y la pendiente del owner fijado", async () => {
+		const { input } = await setup();
+		const spy = spyOn(itemSecret, "openSealedItemKey");
+		const opened = await openRunMaterial(input());
+		expect(spy).toHaveBeenCalledTimes(4);
+		spy.mockRestore();
+		expect(opened.item).toEqual({ uid: ITEM, value: "valor-viejo", secretVersion: 1, keyEpoch: 1 });
+		expect(opened.admin).toEqual({ username: "admin", secret: "admin-secret" });
+		expect(opened.signals).toEqual([{ index: 0, kind: "webhook", url: "https://hook.example.com/x", secret: "firma" }]);
+		expect(opened.pending).toBe("valor-nuevo");
+	});
+
+	test("aprobador distinto del pin: aborta sin abrir ninguna copia", async () => {
+		const { input, fx } = await setup();
+		const spy = spyOn(itemSecret, "openSealedItemKey");
+		const impostor = await generateUserKeyPair();
+		fx.material.approver = { publicKey: toBase64Url(impostor.publicKeyRaw), publicKeyId: await publicKeyId(impostor.publicKeyRaw) };
+		await expectMismatch(openRunMaterial(input()));
+		expect(spy).not.toHaveBeenCalled();
+		spy.mockRestore();
+	});
+
+	test("id del aprobador que no corresponde a su pública", async () => {
+		const { input, fx } = await setup();
+		const other = await generateUserKeyPair();
+		fx.material.approver = { publicKey: toBase64Url(other.publicKeyRaw), publicKeyId: fx.identity.ownerKeyId };
+		await expectMismatch(openRunMaterial(input()));
+	});
+
+	test("copia run con senderKeyId ajeno o recipientKeyId que no es la llave de corrida", async () => {
+		const { input, fx } = await setup();
+		fx.material.entries[0].copy.senderKeyId = "A".repeat(22);
+		await expectMismatch(openRunMaterial(input()));
+		fx.material.entries[0].copy.senderKeyId = fx.identity.ownerKeyId;
+		fx.material.entries[0].copy.recipientKeyId = "B".repeat(22);
+		await expectMismatch(openRunMaterial(input()));
+	});
+
+	test("copia machine con recipientKeyId que no es la máquina", async () => {
+		const { input, fx } = await setup();
+		fx.material.entries[1].copy.recipientKeyId = fx.run.runKeyId;
+		await expectMismatch(openRunMaterial(input()));
+	});
+
+	test("entrada con itemUid inesperado o rol item duplicado", async () => {
+		const { input, fx } = await setup();
+		const original = fx.material.entries[1].itemUid;
+		fx.material.entries[1].itemUid = "OTHEROTHER01";
+		await expectMismatch(openRunMaterial(input()));
+		fx.material.entries[1].itemUid = original;
+		const dup: RunMaterial = { ...fx.material, entries: [...fx.material.entries, fx.material.entries[0]] };
+		await expectMismatch(openRunMaterial({ ...input(), material: dup }));
+	});
+
+	test("escenario completo: un server que firma con su propia llave y se declara aprobador", async () => {
+		const { input, fx } = await setup();
+		const evil = await generateUserKeyPair();
+		const evilId = await publicKeyId(evil.publicKeyRaw);
+		const forged = await fx.sealFor("run", itemSecret.generateItemKey(), ITEM, { ...evil, keyId: evilId });
+		fx.material.approver = { publicKey: toBase64Url(evil.publicKeyRaw), publicKeyId: evilId };
+		fx.material.entries = [{ ...fx.material.entries[0], copy: forged }, ...fx.material.entries.slice(1)];
+		let value: unknown = null;
+		const error = await rejection(openRunMaterial(input()).then((opened) => (value = opened)));
+		expect(error.message).toBe(MESSAGES.approverMismatch);
+		expect(value).toBeNull();
+	});
+
+	test("falta una entrada esperada", async () => {
+		const { input } = await setup({ specs: SPECS.slice(0, 3) });
+		await expectMismatch(openRunMaterial(input()));
+	});
+});

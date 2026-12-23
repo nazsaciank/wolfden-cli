@@ -1,0 +1,147 @@
+import { fromBase64Url } from "@wolfden-vault/core/crypto/encoding";
+import { decryptSecret, openSealedItemKey } from "@wolfden-vault/core/crypto/item-secret";
+import { publicKeyId } from "@wolfden-vault/core/crypto/keypair";
+import type { RotationConfig, RunMaterial, RunMaterialEntry } from "@wolfden-vault/core/protocol/runs";
+import { CliError } from "../cli-error.ts";
+import type { MachineIdentity } from "../core/machine-keys.ts";
+import { EXIT, MESSAGES } from "../messages.ts";
+
+export type OpenedRunMaterial = {
+	item: { uid: string; value: string | null; secretVersion: number; keyEpoch: number };
+	admin: { username: string | null; secret: string } | null;
+	signals: { index: number; kind: "deployHook" | "webhook"; url: string; secret: string | null }[];
+	pending: string | null;
+};
+
+export type OpenRunMaterialInput = {
+	identity: MachineIdentity;
+	run: { uid: string; runKeyId: string; privateKey: CryptoKey; publicKeyRaw: Uint8Array };
+	expected: { itemUid: string; adminItemUid: string | null; signals: RotationConfig["signals"] };
+	material: RunMaterial;
+};
+
+function mismatch(): CliError {
+	return new CliError(MESSAGES.approverMismatch, EXIT.credential);
+}
+
+type Slots = {
+	item: RunMaterialEntry | null;
+	admin: RunMaterialEntry | null;
+	urls: Map<number, RunMaterialEntry>;
+	secrets: Map<number, RunMaterialEntry>;
+};
+
+/** Valida la forma completa del material contra lo que el CLI pidió, antes de abrir nada */
+function classify(input: OpenRunMaterialInput): Slots {
+	const { expected, material, identity, run } = input;
+	const slots: Slots = { item: null, admin: null, urls: new Map(), secrets: new Map() };
+	for (const entry of material.entries) {
+		const { copy } = entry;
+		if (copy.senderKeyId !== identity.ownerKeyId) throw mismatch();
+		if (copy.via !== "run" && copy.via !== "machine") throw mismatch();
+		if (copy.recipientKeyId !== (copy.via === "run" ? run.runKeyId : identity.publicKeyId)) throw mismatch();
+
+		if (entry.role === "item") {
+			if (slots.item || entry.itemUid !== expected.itemUid) throw mismatch();
+			slots.item = entry;
+		} else if (entry.role === "admin") {
+			if (slots.admin || expected.adminItemUid === null || entry.itemUid !== expected.adminItemUid) throw mismatch();
+			slots.admin = entry;
+		} else {
+			const index = entry.signalIndex;
+			if (index === undefined || !Number.isInteger(index)) throw mismatch();
+			const signal = expected.signals[index];
+			if (!signal) throw mismatch();
+			if (entry.role === "signalUrl") {
+				if (slots.urls.has(index) || entry.itemUid !== signal.urlItemUid) throw mismatch();
+				slots.urls.set(index, entry);
+			} else if (entry.role === "signalSecret") {
+				if (slots.secrets.has(index) || signal.kind !== "webhook" || entry.itemUid !== signal.secretItemUid) throw mismatch();
+				slots.secrets.set(index, entry);
+			} else {
+				throw mismatch();
+			}
+		}
+	}
+	return slots;
+}
+
+/**
+ * Abre el material de una corrida. El aprobador y cada copia se validan contra el `ownerKeyId` fijado en la credencial (nunca contra lo que diga el server),
+ * y todas las entradas contra lo que el CLI pidió, antes de abrir la primera. Cualquier violación aborta sin devolver ningún valor.
+ */
+export async function openRunMaterial(input: OpenRunMaterialInput): Promise<OpenedRunMaterial> {
+	const { identity, run, material, expected } = input;
+	const { approver } = material;
+
+	if (approver.publicKeyId !== identity.ownerKeyId) throw mismatch();
+	let approverRaw: Uint8Array;
+	try {
+		approverRaw = fromBase64Url(approver.publicKey);
+		if ((await publicKeyId(approverRaw)) !== approver.publicKeyId) throw mismatch();
+	} catch {
+		throw mismatch();
+	}
+	if (material.config.adminItemUid !== expected.adminItemUid) throw mismatch();
+
+	const slots = classify(input);
+	if (!slots.item) throw mismatch();
+	for (const [index, signal] of expected.signals.entries()) {
+		if (!slots.urls.has(index)) throw mismatch();
+		if (signal.kind === "webhook" && !slots.secrets.has(index)) throw mismatch();
+	}
+	if (expected.adminItemUid !== null && !slots.admin) throw mismatch();
+
+	const keys: Uint8Array[] = [];
+	const open = async (entry: RunMaterialEntry): Promise<{ itemKey: Uint8Array; text: string | null }> => {
+		const viaRun = entry.copy.via === "run";
+		let itemKey: Uint8Array;
+		try {
+			itemKey = await openSealedItemKey({
+				privateKey: viaRun ? run.privateKey : identity.privateKey,
+				ownPublicRaw: viaRun ? run.publicKeyRaw : identity.publicKeyRaw,
+				ownKeyId: entry.copy.recipientKeyId,
+				senderPublicRaw: approverRaw,
+				senderKeyId: identity.ownerKeyId,
+				wrap: entry.copy.wrap,
+				itemUid: entry.itemUid,
+				keyEpoch: entry.keyEpoch,
+			});
+		} catch {
+			throw mismatch();
+		}
+		keys.push(itemKey);
+		const text = entry.ciphertext === null ? null : await decryptSecret(itemKey, entry.ciphertext, entry.itemUid, entry.secretVersion);
+		return { itemKey, text };
+	};
+
+	try {
+		const itemEntry = slots.item;
+		const opened = await open(itemEntry);
+		let pending: string | null = null;
+		if (material.pending) {
+			if (material.pending.keyEpoch !== itemEntry.keyEpoch) throw mismatch();
+			pending = await decryptSecret(opened.itemKey, material.pending.ciphertext, itemEntry.itemUid, material.pending.newVersion);
+		}
+
+		let admin: OpenedRunMaterial["admin"] = null;
+		if (slots.admin) {
+			const adminOpened = await open(slots.admin);
+			if (adminOpened.text === null) throw mismatch();
+			admin = { username: slots.admin.username, secret: adminOpened.text };
+		}
+
+		const signals: OpenedRunMaterial["signals"] = [];
+		for (const [index, signal] of expected.signals.entries()) {
+			const url = await open(slots.urls.get(index) as RunMaterialEntry);
+			if (url.text === null) throw mismatch();
+			let secret: string | null = null;
+			if (signal.kind === "webhook") secret = (await open(slots.secrets.get(index) as RunMaterialEntry)).text;
+			signals.push({ index, kind: signal.kind, url: url.text, secret });
+		}
+
+		return { item: { uid: itemEntry.itemUid, value: opened.text, secretVersion: itemEntry.secretVersion, keyEpoch: itemEntry.keyEpoch }, admin, signals, pending };
+	} finally {
+		for (const key of keys) key.fill(0);
+	}
+}
