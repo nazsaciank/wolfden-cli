@@ -1,4 +1,4 @@
-import { CLIENT_HEADER } from "@wolfden-vault/core/protocol/constants";
+import { CLIENT_HEADER, RUN_SECRET_HEADER } from "@wolfden-vault/core/protocol/constants";
 import type {
 	ItemsResult,
 	LinkConfirmBody,
@@ -11,7 +11,9 @@ import type {
 	OidcExchangeBody,
 	OidcExchangeResult,
 	RevealResult,
+	StatusResult,
 } from "@wolfden-vault/core/protocol/api";
+import type { CreateRunBody, CreateRunResult, PendingBody, ReportBody, RunListResult, RunStateResult } from "@wolfden-vault/core/protocol/runs";
 import { sanitizeTerminalText } from "./core/sanitize.ts";
 import { CLI_VERSION } from "./version.ts";
 
@@ -38,14 +40,24 @@ export type Fetcher = (url: string, init: RequestInit) => Promise<Response>;
 
 type ApiEnvelope = { ok: true; data: unknown } | { ok: false; error: { code?: string; message?: string; minVersion?: string; retryAfterMs?: number } };
 
+function runPath(runUid: string): string {
+	return `/runs/${encodeURIComponent(runUid)}`;
+}
+
+/** El secreto de corrida viaja sólo en este header, nunca en la URL */
+function runHeader(secret: string): Record<string, string> {
+	return { [RUN_SECRET_HEADER]: secret };
+}
+
 export type ApiClient = ReturnType<typeof createApiClient>;
 
 export function createApiClient(input: { server: string; bearer?: string; fetcher?: Fetcher }) {
 	const fetcher: Fetcher = input.fetcher ?? ((url, init) => fetch(url, init));
 	const base = `${input.server.replace(/\/+$/, "")}/api/v1`;
 
-	async function request<T>(method: "GET" | "POST", path: string, body?: unknown, bearerOverride?: string): Promise<T> {
-		const headers: Record<string, string> = { [CLIENT_HEADER]: `cli/${CLI_VERSION}`, Accept: "application/json" };
+	async function request<T>(method: "GET" | "POST", path: string, body?: unknown, bearerOverride?: string, extraHeaders?: Record<string, string>): Promise<T> {
+		// Los extras se suman a los fijos y nunca los pisan.
+		const headers: Record<string, string> = { ...extraHeaders, [CLIENT_HEADER]: `cli/${CLI_VERSION}`, Accept: "application/json" };
 		const bearer = bearerOverride ?? input.bearer;
 		if (bearer) headers.Authorization = `Bearer ${bearer}`;
 		if (body !== undefined) headers["Content-Type"] = "application/json";
@@ -90,7 +102,7 @@ export function createApiClient(input: { server: string; bearer?: string; fetche
 	}
 
 	return {
-		status: () => request<{ apiVersion: number; minCliVersion: string }>("GET", "/status"),
+		status: () => request<StatusResult>("GET", "/status"),
 		linkInit: () => request<LinkInitResult>("POST", "/link/init"),
 		linkStart: (body: LinkStartBody, replaceBearer?: string) => request<LinkStartResult>("POST", "/link/start", body, replaceBearer),
 		linkStatus: () => request<LinkStatusResult>("GET", "/link/status"),
@@ -99,5 +111,11 @@ export function createApiClient(input: { server: string; bearer?: string; fetche
 		me: () => request<MeResult>("GET", "/me"),
 		items: () => request<ItemsResult>("GET", "/items"),
 		reveal: (itemUids: string[]) => request<RevealResult>("POST", "/items/reveal", { itemUids }),
+		runCreate: (body: CreateRunBody) => request<CreateRunResult>("POST", "/runs", body),
+		runsList: (itemUid?: string) => request<RunListResult>("GET", itemUid ? `/runs?item=${encodeURIComponent(itemUid)}` : "/runs"),
+		runGet: (runUid: string, secret: string) => request<RunStateResult>("GET", runPath(runUid), undefined, undefined, runHeader(secret)),
+		runPending: (runUid: string, secret: string, body: PendingBody) => request<RunStateResult>("POST", `${runPath(runUid)}/pending`, body, undefined, runHeader(secret)),
+		runReport: (runUid: string, secret: string, body: ReportBody) => request<RunStateResult>("POST", `${runPath(runUid)}/report`, body, undefined, runHeader(secret)),
+		runPromote: (runUid: string, secret: string) => request<RunStateResult>("POST", `${runPath(runUid)}/promote`, {}, undefined, runHeader(secret)),
 	};
 }

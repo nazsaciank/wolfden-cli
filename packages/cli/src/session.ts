@@ -71,6 +71,18 @@ export function describeApiError(error: unknown): CliError {
 			);
 		case "OIDC_INVALID":
 			return new CliError("El token de GitHub Actions no fue aceptado.\nRevisá que WOLFDEN_SERVER sea el servidor correcto y reintentá.", EXIT.credential);
+		case "RUN_ALREADY_OPEN":
+			return new CliError(MESSAGES.runAlreadyOpen, EXIT.error);
+		case "RUN_EXPIRED":
+			return new CliError(MESSAGES.runExpired, EXIT.error);
+		case "RUN_STATE_CONFLICT":
+			return new CliError(MESSAGES.runStateConflict, EXIT.error);
+		case "ITEM_ROTATION_IN_PROGRESS":
+			return new CliError(MESSAGES.itemRotationInProgress, EXIT.error);
+		case "ROTATION_CONFIG_INVALID":
+			return new CliError(MESSAGES.rotationConfigInvalid, EXIT.error);
+		case "ITEM_VERSION_NOT_FOUND":
+			return new CliError(MESSAGES.versionNotFound, EXIT.error);
 		case "NETWORK_ERROR":
 			return new CliError(`${error.message}\nRevisá tu conexión y WOLFDEN_SERVER.`, EXIT.error);
 		case "REDIRECT_REFUSED":

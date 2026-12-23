@@ -1,5 +1,5 @@
 /** Mensajes del CLI en español (no usa next-intl). Cada error accionable lleva causa y solución en dos líneas. */
-export const EXIT = { ok: 0, error: 1, usage: 2, credential: 3, reference: 4, outdated: 5 } as const;
+export const EXIT = { ok: 0, error: 1, usage: 2, credential: 3, reference: 4, outdated: 5, pending: 6, signalsPending: 7 } as const;
 
 export const MESSAGES = {
 	credentialExpired: "La credencial de esta máquina venció.\nRenovala desde Seguridad > Máquinas y volvé a correr `wolfden login`.",
@@ -30,4 +30,14 @@ export const MESSAGES = {
 	ownError: (reason: string) => `wolfden: ${reason}`,
 	referencesFailed: (count: number) => (count === 1 ? "no se pudo resolver 1 referencia" : `no se pudieron resolver ${count} referencias`),
 	noMaskWarning: "Aviso: --no-mask desactiva el enmascarado; los secrets pueden quedar en la salida del comando.",
+	runAlreadyOpen: "Otra máquina tiene una corrida abierta sobre ese secret.\nEsperá a que termine o revisala con `wolfden runs`.",
+	runExpired: "El pedido venció.\nVolvé a correr el comando para pedir una aprobación nueva.",
+	runDeclined: "El dueño rechazó el pedido.\nNo se escribió nada. Pedile que lo revise y reintentá.",
+	runStateConflict: "El pedido no está en un estado que permita esto.\nRevisalo con `wolfden runs` y retomalo con el mismo comando.",
+	itemRotationInProgress: "Ese secret ya tiene una rotación en curso.\nRevisala con `wolfden runs` antes de empezar otra.",
+	rotationConfigInvalid: "La configuración de rotación de ese secret no es válida.\nRevisala en el vault y reintentá.",
+	versionNotFound: "Esa versión del secret no existe.\nRevisá las versiones disponibles en el vault.",
+	approverMismatch: "La aprobación no viene de la clave del dueño fijada en esta máquina.\nNo se escribió nada. Volvé a vincular la máquina si el dueño cambió su clave.",
+	waitingApproval: (url: string) => `Esperando la aprobación del dueño.\nAbrí ${url} para aprobar el pedido.`,
+	waitingApprovalRemote: (fingerprint: string) => `Esperando la aprobación del dueño.\nComparé esta huella con la de la pantalla de aprobación: ${fingerprint}`,
 } as const;
