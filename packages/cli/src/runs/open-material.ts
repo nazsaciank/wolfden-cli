@@ -1,13 +1,27 @@
 import { fromBase64Url } from "@wolfden-vault/core/crypto/encoding";
-import { decryptSecret, openSealedItemKey } from "@wolfden-vault/core/crypto/item-secret";
+import { decryptSecret, encryptSecret, openSealedItemKey } from "@wolfden-vault/core/crypto/item-secret";
 import { publicKeyId } from "@wolfden-vault/core/crypto/keypair";
 import type { RotationConfig, RunMaterial, RunMaterialEntry } from "@wolfden-vault/core/protocol/runs";
 import { CliError } from "../cli-error.ts";
 import type { MachineIdentity } from "../core/machine-keys.ts";
 import { EXIT, MESSAGES } from "../messages.ts";
 
+/** Sólo para tests: expone la llave interna para comprobar que `dispose()` la pone en ceros. */
+export const ITEM_KEY_PROBE = Symbol("itemKeyProbe");
+
+/**
+ * Cifra el valor nuevo con la llave del item que rota. La llave vive hasta que se cifra la pendiente (sin ella no hay pendiente que guardar) y el caller
+ * tiene que llamar a `dispose()` en un `finally`: ahí se pone en ceros. El CLI nunca sella ni entrega esta llave a nadie.
+ */
+export type ItemCipher = {
+	encryptNew(value: string, newVersion: number): Promise<string>;
+	dispose(): void;
+	[ITEM_KEY_PROBE]: () => Uint8Array;
+};
+
 export type OpenedRunMaterial = {
 	item: { uid: string; value: string | null; secretVersion: number; keyEpoch: number };
+	itemCipher: ItemCipher;
 	admin: { username: string | null; secret: string } | null;
 	signals: { index: number; kind: "deployHook" | "webhook"; url: string; secret: string | null }[];
 	pending: string | null;
@@ -18,6 +32,8 @@ export type OpenRunMaterialInput = {
 	run: { uid: string; runKeyId: string; privateKey: CryptoKey; publicKeyRaw: Uint8Array };
 	expected: { itemUid: string; adminItemUid: string | null; signals: RotationConfig["signals"] };
 	material: RunMaterial;
+	/** Lo que el server tiene que entregar según los pasos de la corrida; sin esto se espera todo lo de la configuración. */
+	needs?: { admin: boolean; signals: number[] };
 };
 
 function mismatch(): CliError {
@@ -34,6 +50,8 @@ type Slots = {
 /** Valida la forma completa del material contra lo que el CLI pidió, antes de abrir nada */
 function classify(input: OpenRunMaterialInput): Slots {
 	const { expected, material, identity, run } = input;
+	const needsAdmin = input.needs?.admin ?? true;
+	const needsSignals = input.needs?.signals ?? expected.signals.map((_, index) => index);
 	const slots: Slots = { item: null, admin: null, urls: new Map(), secrets: new Map() };
 	for (const entry of material.entries) {
 		const { copy } = entry;
@@ -45,13 +63,13 @@ function classify(input: OpenRunMaterialInput): Slots {
 			if (slots.item || entry.itemUid !== expected.itemUid) throw mismatch();
 			slots.item = entry;
 		} else if (entry.role === "admin") {
-			if (slots.admin || expected.adminItemUid === null || entry.itemUid !== expected.adminItemUid) throw mismatch();
+			if (slots.admin || !needsAdmin || expected.adminItemUid === null || entry.itemUid !== expected.adminItemUid) throw mismatch();
 			slots.admin = entry;
 		} else {
 			const index = entry.signalIndex;
 			if (index === undefined || !Number.isInteger(index)) throw mismatch();
 			const signal = expected.signals[index];
-			if (!signal) throw mismatch();
+			if (!signal || !needsSignals.includes(index)) throw mismatch();
 			if (entry.role === "signalUrl") {
 				if (slots.urls.has(index) || entry.itemUid !== signal.urlItemUid) throw mismatch();
 				slots.urls.set(index, entry);
@@ -86,14 +104,18 @@ export async function openRunMaterial(input: OpenRunMaterialInput): Promise<Open
 
 	const slots = classify(input);
 	if (!slots.item) throw mismatch();
+	const needsAdmin = input.needs?.admin ?? true;
+	const needsSignals = input.needs?.signals ?? expected.signals.map((_, index) => index);
 	for (const [index, signal] of expected.signals.entries()) {
+		if (!needsSignals.includes(index)) continue;
 		if (!slots.urls.has(index)) throw mismatch();
 		if (signal.kind === "webhook" && !slots.secrets.has(index)) throw mismatch();
 	}
-	if (expected.adminItemUid !== null && !slots.admin) throw mismatch();
+	if (needsAdmin && expected.adminItemUid !== null && !slots.admin) throw mismatch();
 
 	const keys: Uint8Array[] = [];
-	const open = async (entry: RunMaterialEntry): Promise<{ itemKey: Uint8Array; text: string | null }> => {
+	let rotatingKey: Uint8Array | null = null;
+	const open = async (entry: RunMaterialEntry, keep = false): Promise<{ itemKey: Uint8Array; text: string | null }> => {
 		const viaRun = entry.copy.via === "run";
 		let itemKey: Uint8Array;
 		try {
@@ -110,14 +132,16 @@ export async function openRunMaterial(input: OpenRunMaterialInput): Promise<Open
 		} catch {
 			throw mismatch();
 		}
-		keys.push(itemKey);
+		// La llave del item que rota no se pisa acá: queda en el cifrador hasta `dispose()`.
+		if (keep) rotatingKey = itemKey;
+		else keys.push(itemKey);
 		const text = entry.ciphertext === null ? null : await decryptSecret(itemKey, entry.ciphertext, entry.itemUid, entry.secretVersion);
 		return { itemKey, text };
 	};
 
 	try {
 		const itemEntry = slots.item;
-		const opened = await open(itemEntry);
+		const opened = await open(itemEntry, true);
 		let pending: string | null = null;
 		if (material.pending) {
 			if (material.pending.keyEpoch !== itemEntry.keyEpoch) throw mismatch();
@@ -133,6 +157,7 @@ export async function openRunMaterial(input: OpenRunMaterialInput): Promise<Open
 
 		const signals: OpenedRunMaterial["signals"] = [];
 		for (const [index, signal] of expected.signals.entries()) {
+			if (!needsSignals.includes(index)) continue;
 			const url = await open(slots.urls.get(index) as RunMaterialEntry);
 			if (url.text === null) throw mismatch();
 			let secret: string | null = null;
@@ -140,7 +165,24 @@ export async function openRunMaterial(input: OpenRunMaterialInput): Promise<Open
 			signals.push({ index, kind: signal.kind, url: url.text, secret });
 		}
 
-		return { item: { uid: itemEntry.itemUid, value: opened.text, secretVersion: itemEntry.secretVersion, keyEpoch: itemEntry.keyEpoch }, admin, signals, pending };
+		const itemKey = opened.itemKey;
+		let disposed = false;
+		const itemCipher: ItemCipher = {
+			async encryptNew(value, newVersion) {
+				if (disposed) throw new CliError(MESSAGES.itemKeyDisposed, EXIT.error);
+				if (newVersion !== itemEntry.secretVersion + 1) throw new CliError(MESSAGES.pendingVersionInvalid, EXIT.usage);
+				return encryptSecret(itemKey, value, itemEntry.itemUid, newVersion);
+			},
+			dispose() {
+				disposed = true;
+				itemKey.fill(0);
+			},
+			[ITEM_KEY_PROBE]: () => itemKey,
+		};
+		return { item: { uid: itemEntry.itemUid, value: opened.text, secretVersion: itemEntry.secretVersion, keyEpoch: itemEntry.keyEpoch }, itemCipher, admin, signals, pending };
+	} catch (error) {
+		(rotatingKey as Uint8Array | null)?.fill(0);
+		throw error;
 	} finally {
 		for (const key of keys) key.fill(0);
 	}

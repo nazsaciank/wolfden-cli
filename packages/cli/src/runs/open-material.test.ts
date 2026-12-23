@@ -6,7 +6,7 @@ import type { RotationConfig, RunMaterial } from "@wolfden-vault/core/protocol/r
 import { EXIT, MESSAGES } from "../messages.ts";
 import { rejection } from "../testing/session.ts";
 import { runMaterialFixture, type EntrySpec } from "../run-material.test-utils.ts";
-import { openRunMaterial } from "./open-material.ts";
+import { ITEM_KEY_PROBE, openRunMaterial } from "./open-material.ts";
 
 const ITEM = "ITEMITEM0001";
 const ADMIN = "ADMINADMIN01";
@@ -112,5 +112,52 @@ describe("openRunMaterial", () => {
 	test("falta una entrada esperada", async () => {
 		const { input } = await setup({ specs: SPECS.slice(0, 3) });
 		await expectMismatch(openRunMaterial(input()));
+	});
+
+	test("el cifrador produce una pendiente que abre la llave del item con la versión siguiente", async () => {
+		const { input } = await setup({ pending: null });
+		const opened = await openRunMaterial(input());
+		const ciphertext = await opened.itemCipher.encryptNew("valor-nuevo-2", 2);
+		const key = opened.itemCipher[ITEM_KEY_PROBE]();
+		expect(await itemSecret.decryptSecret(key, ciphertext, ITEM, 2)).toBe("valor-nuevo-2");
+		opened.itemCipher.dispose();
+	});
+
+	test("una versión distinta de la siguiente no cifra nada", async () => {
+		const { input } = await setup({ pending: null });
+		const opened = await openRunMaterial(input());
+		for (const version of [1, 3]) {
+			const error = await rejection(opened.itemCipher.encryptNew("x", version));
+			expect(error.message).toBe(MESSAGES.pendingVersionInvalid);
+			expect(error.exitCode).toBe(EXIT.usage);
+		}
+		opened.itemCipher.dispose();
+	});
+
+	test("dispose deja la llave en ceros y el cifrador deja de andar", async () => {
+		const { input } = await setup({ pending: null });
+		const opened = await openRunMaterial(input());
+		const key = opened.itemCipher[ITEM_KEY_PROBE]();
+		expect(key.some((byte) => byte !== 0)).toBe(true);
+		opened.itemCipher.dispose();
+		expect(key.every((byte) => byte === 0)).toBe(true);
+		const error = await rejection(opened.itemCipher.encryptNew("x", 2));
+		expect(error.message).toBe(MESSAGES.itemKeyDisposed);
+	});
+
+	test("sin abrir (aprobador ajeno) no queda ningún cifrador", async () => {
+		const { input, fx } = await setup();
+		fx.material.entries[0].copy.senderKeyId = "A".repeat(22);
+		await expectMismatch(openRunMaterial(input()));
+	});
+
+	test("con `needs` sin admin ni señales, el material completo se rechaza y el reducido se abre", async () => {
+		const { input, fx } = await setup();
+		await expectMismatch(openRunMaterial({ ...input(), needs: { admin: false, signals: [] } }));
+		const reduced: RunMaterial = { ...fx.material, entries: [fx.material.entries[0]] };
+		const opened = await openRunMaterial({ ...input(), material: reduced, needs: { admin: false, signals: [] } });
+		expect(opened.admin).toBeNull();
+		expect(opened.signals).toEqual([]);
+		opened.itemCipher.dispose();
 	});
 });
