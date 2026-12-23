@@ -332,4 +332,12 @@ describe("executeRun", () => {
 		expect(text).toContain("Destino: supabase, 2 señales.");
 		expect(text.includes("abcdefghijklmnopqrst")).toBe(false);
 	});
+
+	test("pendiente de otra versión (ciphertext viejo del historial): se rechaza antes de llamar al proveedor", async () => {
+		const ctx = await setup({ config: NO_SIGNALS, secretVersion: 3, seed: { pendingValue: "valor-viejo-del-historial", pendingNewVersion: 2 } });
+		const error = await rejection(executeRun(ctx.world.session, ctx.plan, ctx.deps));
+		expect(error.message).toBe(MESSAGES.materialInconsistent);
+		expect(ctx.applySpy).toHaveBeenCalledTimes(0);
+		expect(ctx.world.paths().some((entry) => entry.includes("/report"))).toBe(false);
+	});
 });

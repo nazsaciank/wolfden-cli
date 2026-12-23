@@ -40,7 +40,15 @@ export type FakeRunOptions = {
 	/** Pedidos que el server rechaza con 409 (por ejemplo, el dueño revocó la aprobación). */
 	conflictOn?: ("pending" | "report" | "promote")[];
 	/** Estado previo de una corrida abierta: el pedido de la máquina la retoma. */
-	seed?: { pendingValue?: string; applied?: boolean; promoted?: boolean; signalStatuses?: FakeSignalStatus[]; approvalRequired?: boolean; kind?: RunKind };
+	seed?: {
+		pendingValue?: string;
+		pendingNewVersion?: number;
+		applied?: boolean;
+		promoted?: boolean;
+		signalStatuses?: FakeSignalStatus[];
+		approvalRequired?: boolean;
+		kind?: RunKind;
+	};
 };
 
 export type FakeCall = { method: string; path: string; body: unknown };
@@ -111,8 +119,8 @@ export async function createFakeRunWorld(options: FakeRunOptions) {
 	const seed = options.seed;
 	if (seed?.pendingValue !== undefined) {
 		run.pending = {
-			ciphertext: await encryptSecret(itemKey, seed.pendingValue, itemUid, baseVersion + 1),
-			newVersion: baseVersion + 1,
+			ciphertext: await encryptSecret(itemKey, seed.pendingValue, itemUid, seed.pendingNewVersion ?? baseVersion + 1),
+			newVersion: seed.pendingNewVersion ?? baseVersion + 1,
 			keyEpoch,
 			bits: null,
 			weak: false,
