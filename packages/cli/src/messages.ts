@@ -74,4 +74,7 @@ export const MESSAGES = {
 	stepPromote: "promover",
 	stepSignal: (index: number) => `señal ${index + 1}`,
 	stepStatus: { pending: "pendiente", ok: "ok", failed: "falló", skipped: "salteado", discarded: "descartado" },
+	recipeInvalid: "La receta que mandó el servidor no es válida.\nNo se generó ni se guardó nada.",
+	recipeWeak: "La receta es débil y esta corrida cambia la password de un proveedor.\nNo se generó ni se guardó nada. Usá una receta más fuerte en el vault.",
+	runTarget: (provider: string, signals: number) => `Destino: ${provider}, ${signals === 1 ? "1 señal" : `${signals} señales`}.`,
 } as const;

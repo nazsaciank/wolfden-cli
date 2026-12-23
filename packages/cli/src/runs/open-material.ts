@@ -60,6 +60,8 @@ function classify(input: OpenRunMaterialInput): Slots {
 		if (copy.recipientKeyId !== (copy.via === "run" ? run.runKeyId : identity.publicKeyId)) throw mismatch();
 
 		if (entry.role === "item") {
+			// La llave del item que rota sólo vale si el dueño la selló para ESTA corrida: una copia de máquina saltearía su aprobación.
+			if (copy.via !== "run") throw mismatch();
 			if (slots.item || entry.itemUid !== expected.itemUid) throw mismatch();
 			slots.item = entry;
 		} else if (entry.role === "admin") {

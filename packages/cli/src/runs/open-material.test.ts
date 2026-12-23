@@ -160,4 +160,12 @@ describe("openRunMaterial", () => {
 		expect(opened.signals).toEqual([]);
 		opened.itemCipher.dispose();
 	});
+
+	test("copia del item sellada por la máquina (sin la aprobación de esta corrida) se rechaza", async () => {
+		const { input } = await setup({ specs: SPECS.map((spec) => (spec.role === "item" ? { ...spec, via: "machine" as const } : spec)) });
+		const spy = spyOn(itemSecret, "openSealedItemKey");
+		await expectMismatch(openRunMaterial(input()));
+		expect(spy).not.toHaveBeenCalled();
+		spy.mockRestore();
+	});
 });

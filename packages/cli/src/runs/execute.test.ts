@@ -295,4 +295,41 @@ describe("executeRun", () => {
 		expect(ctx.world.paths().filter((entry) => entry.includes("/promote"))).toHaveLength(1);
 		expect(ctx.webhook.received).toHaveLength(0);
 	});
+
+	test("copia del item de máquina: falla cerrado antes de la pendiente y del proveedor", async () => {
+		const ctx = await setup({ itemVia: "machine" });
+		const error = await rejection(executeRun(ctx.world.session, ctx.plan, ctx.deps));
+		expect(error.message).toBe(MESSAGES.approverMismatch);
+		expect(ctx.world.paths().some((entry) => entry.includes("/pending"))).toBe(false);
+		expect(ctx.applySpy).toHaveBeenCalledTimes(0);
+	});
+
+	test("receta inválida del server: falla cerrado sin guardar nada", async () => {
+		const ctx = await setup({ recipe: { type: "nope" } as never });
+		const error = await rejection(executeRun(ctx.world.session, ctx.plan, ctx.deps));
+		expect(error.message).toBe(MESSAGES.recipeInvalid);
+		expect(ctx.world.paths().some((entry) => entry.includes("/pending"))).toBe(false);
+		expect(ctx.applySpy).toHaveBeenCalledTimes(0);
+	});
+
+	test("receta débil con proveedor: se corta salvo que se acepte explícitamente", async () => {
+		const weak = { type: "pin", length: 6 } as const;
+		const blocked = await setup({ recipe: weak });
+		const error = await rejection(executeRun(blocked.world.session, blocked.plan, blocked.deps));
+		expect(error.message).toBe(MESSAGES.recipeWeak);
+		expect(blocked.world.paths().some((entry) => entry.includes("/pending"))).toBe(false);
+		expect(blocked.applySpy).toHaveBeenCalledTimes(0);
+
+		const allowed = await setup({ recipe: weak });
+		const outcome = await executeRun(allowed.world.session, { ...allowed.plan, allowWeakRecipe: true }, allowed.deps);
+		expect(outcome.exit).toBe(EXIT.ok);
+	});
+
+	test("antes de aplicar se informa el destino sin URLs ni parámetros", async () => {
+		const ctx = await setup();
+		await executeRun(ctx.world.session, ctx.plan, ctx.deps);
+		const text = ctx.err.join("");
+		expect(text).toContain("Destino: supabase, 2 señales.");
+		expect(text.includes("abcdefghijklmnopqrst")).toBe(false);
+	});
 });

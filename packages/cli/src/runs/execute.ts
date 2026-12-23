@@ -1,6 +1,6 @@
 import { ITEM_UID_PATTERN } from "@wolfden-vault/core/crypto/item-secret";
 import { fingerprint } from "@wolfden-vault/core/crypto/keypair";
-import { generateFromRecipe, isWeakRecipe, recipeBits, resolveRecipe } from "@wolfden-vault/core/crypto/recipe";
+import { generateFromRecipe, isWeakRecipe, RecipeSchema, recipeBits, resolveRecipe } from "@wolfden-vault/core/crypto/recipe";
 import { KeyIdSchema } from "@wolfden-vault/core/crypto/schemas";
 import { RotationConfigSchema, type ProviderConfigSchema, type RunKind, type RunMaterial, type RunStateResult, type RunStep } from "@wolfden-vault/core/protocol/runs";
 import { ApiError, type Fetcher } from "../api-client.ts";
@@ -29,6 +29,8 @@ export type RunPlan = {
 	restoreRevision?: number;
 	skipSignals: boolean;
 	noBrowser: boolean;
+	/** Acepta una receta débil aunque haya proveedor (por defecto se corta). */
+	allowWeakRecipe?: boolean;
 	/** Sólo `set`: lee el valor (stdin) cuando ya hay aprobación y no hay una pendiente guardada. */
 	readValue?: () => Promise<string>;
 };
@@ -154,6 +156,8 @@ export async function executeRun(session: CliSession, plan: RunPlan, deps: Execu
 		const parsed = RotationConfigSchema.safeParse(material.config);
 		if (!parsed.success) throw new CliError(MESSAGES.rotationConfigInvalid, EXIT.error);
 		config = parsed.data;
+		// Sólo el nombre del proveedor y la cantidad de señales: nunca URLs, parámetros ni credenciales.
+		note(MESSAGES.runTarget(config.provider?.id ?? "sin proveedor", config.signals.length));
 		const provider = config.provider;
 		opened = await openRunMaterial({
 			identity: session.identity,
@@ -201,7 +205,10 @@ export async function executeRun(session: CliSession, plan: RunPlan, deps: Execu
 					if (!plan.readValue) throw new CliError(MESSAGES.runNoPending, EXIT.error);
 					value = await plan.readValue();
 				} else {
-					const recipe = resolveRecipe(material.recipe, config.provider !== null);
+					const parsedRecipe = RecipeSchema.nullable().safeParse(material.recipe);
+					if (!parsedRecipe.success) throw new CliError(MESSAGES.recipeInvalid, EXIT.error);
+					const recipe = resolveRecipe(parsedRecipe.data, config.provider !== null);
+					if (config.provider !== null && isWeakRecipe(recipe) && !plan.allowWeakRecipe) throw new CliError(MESSAGES.recipeWeak, EXIT.error);
 					value = await generateFromRecipe(recipe);
 					recipeBitsValue = Math.round(recipeBits(recipe));
 					weak = isWeakRecipe(recipe);

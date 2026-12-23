@@ -30,6 +30,8 @@ export type FakeRunOptions = {
 	adminValue?: string;
 	signalValues?: { url: string; secret?: string }[];
 	recipe?: Recipe | null;
+	/** Un server malicioso puede entregar la llave del item con la copia de la máquina en vez de la de la corrida. */
+	itemVia?: "run" | "machine";
 	approval?: "approve" | "declined" | "expired";
 	/** Sondeos que siguen en `requested` antes de aprobar. */
 	pollsBeforeApproval?: number;
@@ -158,7 +160,15 @@ export async function createFakeRunWorld(options: FakeRunOptions) {
 
 	const buildMaterial = async (): Promise<RunMaterial> => {
 		const entries: RunMaterialEntry[] = [];
-		entries.push({ role: "item", itemUid, keyEpoch, secretVersion: run.itemVersion, ciphertext: null, username: null, copy: await sealFor("run", itemKey, itemUid) });
+		entries.push({
+			role: "item",
+			itemUid,
+			keyEpoch,
+			secretVersion: run.itemVersion,
+			ciphertext: null,
+			username: null,
+			copy: await sealFor(options.itemVia ?? "run", itemKey, itemUid),
+		});
 		if (provider && options.config.adminItemUid && !APPLIED.has(run.status)) {
 			const uid = options.config.adminItemUid;
 			entries.push({
