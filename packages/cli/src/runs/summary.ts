@@ -34,7 +34,7 @@ export function formatSteps(steps: RunStep[]): string {
 	return steps
 		.map((entry) => {
 			const label = STEP_LABELS[entry.step];
-			const text = typeof label === "function" ? label(Number.isInteger(entry.index) ? (entry.index as number) : 0) : (label ?? sanitizeTerminalText(String(entry.step), 24));
+			const text = typeof label === "function" ? label(Number.isSafeInteger(entry.index) ? (entry.index as number) : 0) : (label ?? sanitizeTerminalText(String(entry.step), 24));
 			return `  ${text}: ${statusLabel(entry.status)}`;
 		})
 		.join("\n");

@@ -71,4 +71,24 @@ describe("runRuns", () => {
 		const ctx = setup([]);
 		expect((await rejection(runRuns(["ITEMITEM0001", "ITEMITEM0002"], ctx.deps))).exitCode).toBe(EXIT.usage);
 	});
+
+	test("una revisión con secuencias de terminal no se imprime en la salida humana", async () => {
+		const ctx = setup([{ ...RUN, result: { revision: "4\u001b[2J\u009b" as unknown as number } }]);
+		await runRuns([], ctx.deps);
+		expect(ctx.out.text()).not.toContain("\u001b");
+		expect(ctx.out.text()).not.toContain("\u009b");
+		expect(ctx.out.text()).not.toContain("versión");
+	});
+
+	test("U+009B y U+202E en campos del server salen limpios en la salida humana y escapados en --json", async () => {
+		const dirty = { ...RUN, itemUid: "IT\u009bEM\u202eX", runUid: "RU\u009bN\u202e1" };
+		const human = setup([dirty]);
+		await runRuns([], human.deps);
+		for (const char of ["\u009b", "\u202e"]) expect(human.out.text()).not.toContain(char);
+		const json = setup([dirty]);
+		await runRuns(["--json"], json.deps);
+		for (const char of ["\u009b", "\u202e"]) expect(json.out.text()).not.toContain(char);
+		expect(json.out.text()).toContain("\\u009b");
+		expect(json.out.text()).toContain("\\u202e");
+	});
 });
