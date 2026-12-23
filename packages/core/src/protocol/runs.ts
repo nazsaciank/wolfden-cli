@@ -10,7 +10,7 @@ import { CREDENTIAL_PREFIX, ROTATION_SIGNALS_MAX } from "./constants.ts";
 
 /**
  * Contrato de `/api/v1/runs/*`. Ningún tipo lleva el valor en claro de un secret: sólo ciphertext, copias selladas y estados.
- * Isomórfico: sin `node:*`.
+ * Isomórfico: sin dependencias de runtime.
  */
 const RUN_SECRET_LENGTH = 32;
 const RUN_SECRET_B64_LENGTH = 43;
