@@ -34,4 +34,35 @@ describe("resolveItemTarget", () => {
 		expect(error.exitCode).toBe(EXIT.usage);
 		expect(fake.calls.items).toBe(0);
 	});
+
+	test("una referencia con uid no consulta /items", async () => {
+		const fake = await fakeSession([]);
+		expect(await resolveItemTarget("wolfden://AbCdEfGhIjKl", fake.session)).toBe("AbCdEfGhIjKl");
+		expect(fake.calls.items).toBe(0);
+	});
+
+	test("con la lista truncada una referencia por nombre falla cerrado", async () => {
+		const fake = await fakeSession(
+			[
+				{ uid: "AbCdEfGhIjK1", group: "G", title: "T", secret: "a" },
+				{ uid: "AbCdEfGhIjK2", group: "G", title: "T", secret: "b" },
+			],
+			{ truncated: true, listed: ["AbCdEfGhIjK1"] },
+		);
+		const error = await resolveItemTarget("wolfden://G/T", fake.session).catch((e) => e);
+		expect(error.message).toBe(MESSAGES.itemListTruncated);
+		expect(error.exitCode).toBe(EXIT.reference);
+	});
+
+	test("varios candidatos no entregables es ambiguo; uno solo se acepta", async () => {
+		const two = await fakeSession([
+			{ uid: "AbCdEfGhIjK1", group: "G", title: "T", secret: "a", reason: "keyPending" },
+			{ uid: "AbCdEfGhIjK2", group: "G", title: "T", secret: "b", reason: "keyPending" },
+		]);
+		const error = await resolveItemTarget("wolfden://G/T", two.session).catch((e) => e);
+		expect(error.exitCode).toBe(EXIT.reference);
+		expect(error.message).toContain("AbCdEfGhIjK2");
+		const one = await fakeSession([{ uid: "AbCdEfGhIjK1", group: "G", title: "T", secret: "a", reason: "keyPending" }]);
+		expect(await resolveItemTarget("wolfden://G/T", one.session)).toBe("AbCdEfGhIjK1");
+	});
 });

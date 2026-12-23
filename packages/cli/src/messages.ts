@@ -48,4 +48,5 @@ export const MESSAGES = {
 	itemNotVisible: "Esta máquina no ve ese item. Copiá el comando desde la web: trae el uid.",
 	itemReferenceInvalid: "El item no es un uid ni una referencia válida.\nUsá el uid que copia la web o `wolfden://Grupo/Título`.",
 	itemReferenceAmbiguous: (candidates: string[]) => `La referencia coincide con más de un item.\nUsá uno de estos uids: ${candidates.join(", ")}`,
+	itemListTruncated: "La lista de items que ve esta máquina está incompleta y no alcanza para resolver la referencia sin riesgo.\nUsá el uid que copia la web.",
 } as const;
