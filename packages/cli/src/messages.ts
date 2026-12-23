@@ -40,4 +40,12 @@ export const MESSAGES = {
 	approverMismatch: "La aprobación no viene de la clave del dueño fijada en esta máquina.\nNo se escribió nada. Volvé a vincular la máquina si el dueño cambió su clave.",
 	waitingApproval: (url: string) => `Esperando la aprobación del dueño.\nAbrí ${url} para aprobar el pedido.`,
 	waitingApprovalRemote: (fingerprint: string) => `Esperando la aprobación del dueño.\nComparé esta huella con la de la pantalla de aprobación: ${fingerprint}`,
+	setValueMismatch: "Los dos valores no coinciden. No se guardó nada.",
+	setValueEmpty: "El valor está vacío.\nPasalo por stdin, por ejemplo `cat archivo | wolfden set <item>`.",
+	setValueTooLong: (max: number) => `El valor supera el máximo de ${max} caracteres.\nNo se guardó nada.`,
+	setValueAsArgument: "El valor va por stdin, nunca como argumento: `cat archivo | wolfden set <item>`.",
+	setValueAborted: "Se canceló la carga del valor. No se guardó nada.",
+	itemNotVisible: "Esta máquina no ve ese item. Copiá el comando desde la web: trae el uid.",
+	itemReferenceInvalid: "El item no es un uid ni una referencia válida.\nUsá el uid que copia la web o `wolfden://Grupo/Título`.",
+	itemReferenceAmbiguous: (candidates: string[]) => `La referencia coincide con más de un item.\nUsá uno de estos uids: ${candidates.join(", ")}`,
 } as const;
