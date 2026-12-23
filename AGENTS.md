@@ -49,7 +49,12 @@ Gestor y runtime: **Bun** (`bun install --frozen-lockfile`). Versiones exactas e
 - `env` escribe un dotenv que `@next/env` y bash leen literalmente, sin expandir `$`. Un valor que no se puede escribir sin alterarlo no se emite (salida 4).
 - `run` resuelve y descifra todo antes de lanzar el hijo, enmascara su stdout y stderr, emite `::add-mask::` por stderr en Actions y saca del entorno del hijo la credencial del propio CLI (`WOLFDEN_KEY`, `WOLFDEN_CREDENTIAL` y toda variable cuyo valor empiece con `wfd_`). No interpreta flags después de `--`.
 - **Login por navegador:** el servidor local del callback escucha sólo en `127.0.0.1` y exige el `Host` exacto. El `state` es de un solo uso y se compara en tiempo constante. El fragmento de la URL no lleva `&`, `=` ni `?` en sus valores. El navegador se abre por argv, sin shell. La terminal confirma recién después de guardar la credencial. Con SSH, Linux sin escritorio, Actions o `--no-browser` se usa el código impreso.
-- Códigos de salida (`EXIT`): 0 ok, 1 error, 2 uso, 3 credencial, 4 referencia o item no entregable, 5 CLI desactualizado.
+- **Corridas de escritura (`rotate`, `set`):** el CLI nunca sella. `runs/open-material.ts` (`openRunMaterial`) es el único camino que abre material de una corrida: valida al aprobador contra la clave de dueño fijada, exige que la copia del item la haya sellado el dueño para esa corrida (nunca la copia habitual de la máquina) y limpia las llaves en `finally`. `openSealedItemKey`, `decryptSecret` y `encryptSecret` sólo se llaman en `core/open-copy.ts` y `runs/open-material.ts`.
+- **La pendiente va antes que el proveedor:** el valor nuevo se guarda cifrado (`runPending`) antes de reportar el inicio de la aplicación y de llamar al proveedor. Con una pendiente ya guardada se reaplica esa, nunca se genera otra.
+- **Ningún valor en la salida:** ni la terminal, ni `--json`, ni los reportes al server, ni los logs ni las excepciones llevan un valor. Del proveedor sólo se informa un código corto. El valor de `set` entra sólo por stdin.
+- **Red saneada:** los pedidos a proveedores pasan sólo por `providerRequest` y los de señales sólo después de `assertSafeSignalUrl` (se revalida en cada intento). Siempre `redirect: "manual"`. Un test de superficie lo verifica sobre el AST.
+- **Receta débil:** el CLI se niega a aplicarla en un proveedor salvo con `--allow-weak` en `rotate`.
+- Códigos de salida (`EXIT`): 0 ok, 1 error, 2 uso, 3 credencial, 4 referencia o item no entregable, 5 CLI desactualizado, 6 corrida pendiente de aplicar, 7 señales pendientes.
 
 ## Versionado
 
@@ -62,6 +67,7 @@ Una sola versión para `core`, `cli` y los binarios (todos salen del mismo tag `
 ## Tests
 
 - `bun run test` (compila `core` y corre `bun test`). Los tests viven junto al archivo que prueban, con sufijo `.test.ts`; los helpers de tests, `.test-utils.ts`.
+- El subpath `testing` del paquete del CLI publica los falsos para probar corridas (`createFakeProviderFetcher`, `createFakeWebhookFetcher`, `createFakeRunServer`): no son código de producción.
 - Los guards de superficie usan el compiler API de TypeScript y cuentan el nodo real del AST, no un comentario ni un string.
 - `bun run smoke:pack` empaqueta los paquetes y verifica que se instalan y corren desde el tarball.
 - `bun run typecheck` cubre los paquetes (build) **y** los tests y scripts (`tsconfig.check.json`, con los tipos oficiales de Bun).

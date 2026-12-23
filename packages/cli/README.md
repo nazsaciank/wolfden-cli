@@ -2,7 +2,7 @@
 
 `wolfden` lee secrets de tu vault desde una laptop o desde GitHub Actions, sin que el servidor vea nunca un secret en claro. La máquina tiene su propia identidad: el server le entrega el texto cifrado y una copia de la llave sellada para ella, y el descifrado pasa en tu equipo.
 
-Es **sólo lectura**: no crea, edita ni borra secrets. Los items con confirmación al revelar (`confirmOnReveal`) no se entregan a máquinas.
+Lee secrets y, con tu aprobación en la web, también los **rota** (`rotate`) o **guarda un valor nuevo** (`set`); ver [Rotar y escribir valores](#rotar-y-escribir-valores). No crea ni borra items. Los items con confirmación al revelar (`confirmOnReveal`) no se entregan a máquinas.
 
 ## Instalación
 
@@ -83,6 +83,9 @@ wolfden ls [--json]                       # secrets que esta máquina ve (sin va
 wolfden read wolfden://Grupo/Título [--reveal]
 wolfden env [--file f] [--reveal] > .env.local
 wolfden run [--file f] [--no-mask] -- <comando> [args...]
+wolfden rotate <item> [--dry-run] [--restore n] [--skip-signals] [--allow-weak] [--no-browser]
+wolfden set <item> [--no-browser]         # el valor entra por stdin
+wolfden runs [item] [--json]              # corridas y sus pasos
 ```
 
 ### `--reveal` y la terminal
@@ -103,6 +106,72 @@ El código de salida es el del hijo; los errores propios del CLI empiezan con `w
 
 El enmascarado es **best-effort**: un programa que transforma el valor (lo hashea, lo corta, lo recodifica) lo escapa. `--no-mask` lo desactiva. Lo que viene después de `--` es del hijo: el CLI no interpreta sus flags.
 
+## Rotar y escribir valores
+
+`rotate` y `set` escriben un valor nuevo en un item. La máquina no tiene permiso de escritura permanente: cada corrida necesita **tu aprobación en la web**, y sólo la da el dueño del vault.
+
+```bash
+wolfden rotate wolfden://Producción/Base de datos --dry-run   # ensayo: no cambia nada
+wolfden rotate wolfden://Producción/Base de datos             # rota la password en el proveedor
+wolfden rotate <item> --restore 3                             # vuelve a poner la versión 3 como valor vigente
+cat archivo | wolfden set <item>                              # guarda el valor leído de stdin
+wolfden set <item>                                            # en una terminal pide el valor oculto, dos veces
+wolfden runs                                                  # corridas, estado y pasos (--json para scripts)
+```
+
+`<item>` es el uid o una referencia `wolfden://Grupo/Título`, y siempre es un solo item por corrida.
+
+| Flag | Qué hace |
+| --- | --- |
+| `--dry-run` | (`rotate`) Ensaya la conexión con el proveedor sin cambiar nada. No se combina con `--restore`. |
+| `--restore n` | (`rotate`) Restaura la versión `n` del item (entero, 1 o más). |
+| `--skip-signals` | (`rotate`) Aplica la rotación pero no dispara los avisos configurados; quedan salteados. |
+| `--allow-weak` | (`rotate`) Es la **única** forma de aplicar en un proveedor una receta que el vault marca como débil. Sin el flag, el CLI se niega antes de generar o guardar nada. |
+| `--no-browser` | No abre el navegador; imprime el link de aprobación. |
+
+El valor de `set` **entra sólo por stdin**: nunca por argumento, porque quedaría en el historial del shell y en la lista de procesos. Un valor vacío o de más de 10.000 caracteres se rechaza.
+
+### Cómo se aprueba
+
+1. El CLI crea la corrida, genera una llave efímera sólo para ella y te muestra el link (o abre el navegador).
+2. En la web ves máquina y red de origen, item, proveedor, receta y los destinos de los avisos, comprobás la **huella de la llave de la corrida** y aprobás con una prueba fresca.
+3. Al aprobar, tu navegador sella para esa llave de corrida lo que hace falta abrir. El CLI exige que la **llave del item la haya sellado el dueño para esta corrida**: la copia habitual de la máquina no se acepta para escribir, así un servidor no puede saltear tu aprobación. También comprueba que quien aprobó es la clave de dueño fijada al vincular; si no, no abre nada y sale con código 3.
+4. Con el material abierto, el CLI guarda cifrado el valor nuevo como pendiente **antes** de tocar al proveedor, lo aplica, lo promueve a valor vigente y dispara los avisos.
+
+**Retomar:** si algo se corta, repetí el mismo comando. El CLI avisa que hay una rotación a medias y sigue desde el paso donde quedó, sin generar otro valor: reaplica el que ya estaba guardado (sólo si corresponde a la versión siguiente del item). Los códigos de salida 6 y 7 son justamente esos dos casos.
+
+**Aviso:** rotar cambia la password **del mismo usuario** de la base. Las conexiones abiertas con la password vieja pueden cortarse y las aplicaciones que la tengan cargada fallan hasta que se redesplieguen con la nueva.
+
+### Qué nunca se imprime
+
+Ni la terminal, ni `--json`, ni el resumen, ni los logs llevan un valor: el CLI informa pasos, versiones y códigos cortos. Todo texto que viene del servidor se sanea antes de imprimirse (sin caracteres de control ni de dirección de texto). El cuerpo de las respuestas del proveedor se descarta y sólo se informa un código.
+
+### Avisos (señales)
+
+Una rotación puede avisar a otros sistemas: un **deploy hook** (POST vacío) y un **webhook** firmado. Los dispara el CLI desde tu máquina, no el servidor. Las URLs pasan por un guard antes de cada intento: sólo `https` en el puerto 443, sin credenciales en la URL, y se bloquean `localhost`, nombres `.local` e `.internal`, IP literales y direcciones que resuelvan a redes privadas, de loopback, link-local o reservadas (IPv4 e IPv6). Las redirecciones nunca se siguen. El guard se vuelve a correr en cada reintento.
+
+El webhook lleva sólo `item.rotated`, el uid del item, la revisión y la hora: nunca el valor ni el título. Cómo verificar la firma del lado del receptor: [README de core](../core/README.md#verificar-el-webhook).
+
+**Riesgo residual: DNS rebinding.** El guard resuelve el host y bloquea direcciones internas antes del pedido, pero no puede fijar la dirección dentro de un mismo intento: si un DNS controlado por un tercero cambia su respuesta entre el chequeo y la conexión, el pedido podría llegar a una dirección interna. El pedido **nunca lleva el valor** (sólo el aviso y la firma), así que el impacto se limita a un POST sin secretos. Para cerrarlo del todo, usá una URL de señal con IP fija bajo tu control o un receptor que verifique la firma.
+
+### Permisos mínimos del proveedor
+
+La credencial de admin es otro item del vault que la corrida abre sólo cuando hace falta. Dale el mínimo:
+
+- **MongoDB Atlas:** una cuenta de servicio (client id y secret) a nivel de **proyecto** con el rol *Project Database Access Admin*, que edita usuarios de base y nada más. Para `--dry-run` alcanza con *Project Read Only*. El item de admin lleva el client id como usuario y el client secret como valor.
+- **Supabase:** un token personal **con alcance a un solo proyecto** y al permiso *Database config* de lectura y escritura (actualizar la password de la base). Sin acceso a la organización.
+
+**Prueba manual tras rotar** (sin poner la password en la línea de comandos):
+
+- *Atlas:* abrí `mongosh` con la URL de conexión sin password y dejá que la pida por prompt; confirmá que conecta con la nueva y que la anterior falla por autenticación.
+- *Supabase:* guardá `PGPASSWORD=<password>` en un archivo local fuera del repo, cargalo en tu shell sin escribirla en el comando, conectate con `psql` y confirmá que la nueva funciona y la anterior falla.
+
+### Riesgos aceptados
+
+- La configuración de la rotación (proveedor, parámetros, item de admin y señales) y la fuerza de la receta las entrega el servidor y no están atadas criptográficamente a lo que aprobaste. El CLI las valida por forma y contra el item pedido, y falla cerrado ante una receta débil, pero un servidor comprometido podría mostrarte en la web una descripción distinta de la que ejecuta el CLI. Revisá lo que la pantalla de aprobación muestra y confirmá la huella.
+- La pendiente guardada no ata criptográficamente el proveedor previsto.
+- Lo que una corrida ya entregó a un proveedor o a un receptor no se puede deshacer.
+
 ## Códigos de salida
 
 | Código | Significado (los mensajes propios empiezan con `wolfden:`) |
@@ -113,6 +182,8 @@ El enmascarado es **best-effort**: un programa que transforma el valor (lo hashe
 | 3 | Credencial inválida, vencida, revocada o rechazada (incluye el OIDC de CI) |
 | 4 | Referencia inexistente, ambigua o item no entregable (con confirmación, sin llave todavía, valor imposible de escribir en un `.env`) |
 | 5 | El CLI es demasiado viejo para este servidor |
+| 6 | Corrida pendiente de aplicar: el valor nuevo quedó guardado pero el proveedor no confirmó el cambio. Repetí el mismo comando para retomarla |
+| 7 | Señales pendientes: la rotación se aplicó y quedó vigente, pero falló al menos un aviso (deploy hook o webhook). Repetí el comando para reintentarlos |
 
 ## GitHub Actions
 
@@ -173,7 +244,7 @@ La credencial vence siempre (30, 90 o 365 días) y te avisamos una semana antes 
 
 ## Qué no hace
 
-- No escribe ni crea secrets.
+- No escribe sin una aprobación tuya en la web, ni crea ni borra items.
 - No entrega items con confirmación al revelar.
 - No guarda secrets en disco por su cuenta: `env` escribe sólo donde le pedís.
 - No reemplaza cambiar un valor ya leído si revocás una máquina.

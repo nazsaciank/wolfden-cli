@@ -7,7 +7,7 @@ El CLI y la cripto del gestor de secrets **Wolfden Vault**, un vault zero-knowle
 | Paquete | Qué es |
 | --- | --- |
 | [`@wolfden-vault/core`](packages/core/README.md) | Cripto zero-knowledge y contrato de la API de máquinas. Isomórfico (navegador, Worker, Bun, Node). Subpaths: `crypto/*`, `protocol/*` y `seal`. |
-| [`@wolfden-vault/cli`](packages/cli/README.md) | El binario `wolfden`: vincula una máquina y lee secrets (sólo lectura) desde una laptop o GitHub Actions. |
+| [`@wolfden-vault/cli`](packages/cli/README.md) | El binario `wolfden`: vincula una máquina, lee secrets desde una laptop o GitHub Actions y, con aprobación del dueño en la web, rota o escribe valores (`rotate`, `set`, `runs`). |
 
 ## Instalación
 
